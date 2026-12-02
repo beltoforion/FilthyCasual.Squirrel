@@ -1,0 +1,87 @@
+# Baut die Installationspakete auf je einem Linux- und einem Windows-Rechner.
+#
+#   Marke v1.2.3 pushen    → Tests, Pakete, Release v1.2.3 mit .deb, .AppImage und .exe
+#   Marke probe-… pushen   → Tests und Pakete als Artefakte, kein Release (zum Ausprobieren)
+#   von Hand starten       → wie probe-…
+#
+# Die Version der Pakete kommt aus package.json; sie sollte zur Marke passen.
+
+name: Pakete
+
+on:
+  push:
+    tags: ['v*', 'probe-*']
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  pakete:
+    needs: tests
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            ziel: --linux deb AppImage
+          - os: windows-latest
+            ziel: --win nsis
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Prüft die Windows-Fensterquelle an zwei echten Fenstern. Hat der Rechner keine
+      # Arbeitsoberfläche, schlägt der Schritt fehl, ohne den Bau aufzuhalten.
+      - name: Fensterquelle prüfen
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        run: npx electron tools/window-source-check.mjs
+      - name: Pakete bauen
+        run: npx electron-builder ${{ matrix.ziel }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pakete-${{ runner.os }}
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.exe
+          if-no-files-found: error
+
+  release:
+    needs: pakete
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: pakete
+          merge-multiple: true
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > hinweis.md <<'HINWEIS'
+          **Windows:** `FilthyCasual-Squirrel-Setup-….exe` herunterladen und starten. Erscheint „Der Computer wurde durch Windows geschützt“, auf „Weitere Informationen“ und dann „Trotzdem ausführen“ klicken.
+
+          **Linux Mint / Ubuntu:** `filthycasual-squirrel_…_amd64.deb` herunterladen und doppelklicken.
+
+          **Andere Linux-Systeme:** `FilthyCasual-Squirrel-….AppImage` herunterladen, ausführbar machen und starten. Unter Ubuntu 24.04 und Mint 22 vorher `sudo apt install libfuse2`.
+
+          Beenden über das Eichhörnchen-Symbol in der Leiste.
+          HINWEIS
+          gh release create "$GITHUB_REF_NAME" pakete/* --repo "$GITHUB_REPOSITORY" --title "FilthyCasual Squirrel $GITHUB_REF_NAME" --notes-file hinweis.md

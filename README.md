@@ -6,6 +6,33 @@ klettert am Pfosten auf und kopfvoran ab, steigt über die Oberkante und trägt 
 Haselnuss im Maul. Unter dem Fell liegt ein zusammenhängendes Skelett; der Schwanz ist eine
 physikalisch nachschwingende Wirbelkette.
 
+## Installieren
+
+Fertige Pakete liegen unter [Releases](https://github.com/beltoforion/FilthyCasual.Squirrel/releases).
+Sie enthalten die Schreibtischfassung: Das Eichhörnchen läuft über den Bildschirm, klettert an
+Fenstern und holt sich Nüsse (siehe [Auf dem Schreibtisch](#auf-dem-schreibtisch)).
+
+| System | Datei | So geht's |
+| --- | --- | --- |
+| Windows 10/11 | `FilthyCasual-Squirrel-Setup-<version>.exe` | Herunterladen und doppelklicken; installiert ohne Adminrechte und legt einen Startmenü-Eintrag an. Das Paket ist nicht signiert: Erscheint „Der Computer wurde durch Windows geschützt“, auf „Weitere Informationen“ und dann „Trotzdem ausführen“ klicken. |
+| Linux Mint, Ubuntu, Debian | `filthycasual-squirrel_<version>_amd64.deb` | Herunterladen und doppelklicken (oder `sudo apt install ./filthycasual-squirrel_…deb`). Danach im Menü unter „FilthyCasual Squirrel“. |
+| andere Linux-Systeme | `FilthyCasual-Squirrel-<version>.AppImage` | Herunterladen, ausführbar machen (`chmod +x`), starten. Unter Ubuntu 24.04 und Mint 22 vorher `sudo apt install libfuse2`. |
+
+Beendet wird es über das Eichhörnchen-Symbol in der Leiste. Unter Linux braucht das Klettern an
+Fenstern X11; unter Wayland läuft das Tier nur am Bildschirmrand.
+
+Das Repository ist privat: Die Releases sieht nur, wer Zugang hat.
+
+### Neue Version veröffentlichen
+
+1. Version in `package.json` erhöhen (etwa `0.2.0`) und committen.
+2. `git tag v0.2.0 && git push && git push --tags`
+
+GitHub baut dann auf einem Linux- und einem Windows-Rechner, führt vorher die Tests aus und legt
+das Release mit den drei Dateien an (`.github/workflows/pakete.yml`). Zum Ausprobieren ohne Release
+eine Marke `probe-…` pushen; die Pakete liegen dann als Artefakte am Lauf. Lokal baut
+`npm run dist:linux` die Linux-Pakete nach `dist/`; das Symbol erzeugt `node tools/render-icon.mjs`.
+
 ## Starten
 
 Die Studie besteht aus ES-Modulen und lädt Shader und Farben als Dateien nach. Sie braucht deshalb
@@ -69,9 +96,10 @@ Was als Gelände zählt:
 
 Grenzen des jetzigen Stands:
 
-- Fenster werden nur unter Linux mit X11 gelesen (`desktop/windows/x11.mjs`). Für Windows fehlt
-  eine Fensterquelle; `desktop/windows/index.mjs` beschreibt, was sie liefern muss. Unter Wayland
-  lässt das System fremde Fenster nicht auslesen.
+- Fenster werden unter Linux über X11 (`desktop/windows/x11.mjs`) und unter Windows über die
+  Fensterfunktionen von Windows gelesen (`desktop/windows/win32.mjs`). Unter Wayland lässt das
+  System fremde Fenster nicht auslesen. Die Windows-Fassung ist nur auf dem Bau-Rechner von
+  GitHub geprüft (`tools/window-source-check.mjs`), noch nicht auf einem echten Schreibtisch.
 - Mehrere Bildschirme gelten als eine Fläche mit gemeinsamem Boden; unterschiedlich hohe oder
   übereinander angeordnete Bildschirme sind nicht berücksichtigt.
 - Abgesprungen wird nur von waagrechten Flächen; von einer Seitenkante lässt sich das Tier nur
@@ -89,7 +117,7 @@ styles/study.css           Oberfläche
 desktop/                   Schreibtischfassung
   start.mjs                startet Electron mit den Einstellungen für den Grafiktreiber
   main.mjs                 Electron: durchsichtige Ebene, Mauszeiger, Fensterliste
-  windows/                 Fensterquelle je Betriebssystem (bisher X11)
+  windows/                 Fensterquelle je Betriebssystem (X11, Windows)
   overlay.html, .js, .css  Seite der Ebene: Gastgeber → Simulation → Darstellung
   demoHost.js              Ersatz für Electron im Browser (nachgebaute Fenster)
 assets/
