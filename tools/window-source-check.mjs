@@ -34,18 +34,21 @@ async function check() {
     win.once('ready-to-show', () => win.show());
     return win;
   };
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  // Auf langsamen Bau-Rechnern erscheinen Fenster erst nach Sekunden: warten, bis sie sichtbar sind.
+  const shown = async (win) => {
+    for (let i = 0; i < 100 && !win.isVisible(); i++) await wait(100);
+  };
   const plain = open(BOUNDS.plain, false, 'Fensterprobe rahmenlos');
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  await shown(plain);
   const framed = open(BOUNDS.framed, true, 'Fensterprobe gerahmt');
-  await new Promise((resolve) => setTimeout(resolve, 1500));
+  await shown(framed);
   framed.focus();
-  await new Promise((resolve) => setTimeout(resolve, 300));
+  await wait(500);
 
   const expected = { plain: plain.getBounds(), framed: framed.getBounds() };
   let latest = null;
   const source = await createWindowSource({ onWindows: (list) => (latest = list), toDip });
-  await new Promise((resolve) => setTimeout(resolve, 600));
-  source.close();
 
   const problems = [];
   const near = (a, b) => Math.abs(a - b) <= TOLERANCE_PX;
@@ -58,6 +61,12 @@ async function check() {
           Math.abs(win.y + win.height - (bounds.y + bounds.height)) <= FRAME_PX &&
           Math.abs(win.y - bounds.y) <= TITLE_BAR_PX,
     );
+  // Bis zu drei Sekunden lang nachlesen, bis beide Fenster gemeldet sind.
+  for (let i = 0; i < 30 && (findAt(expected.plain, true) < 0 || findAt(expected.framed, false) < 0); i++) {
+    await wait(100);
+    source.refresh();
+  }
+  source.close();
   const plainAt = findAt(expected.plain, true);
   const framedAt = findAt(expected.framed, false);
   if (plainAt < 0) problems.push(`rahmenloses Fenster ${JSON.stringify(expected.plain)} nicht gemeldet`);
