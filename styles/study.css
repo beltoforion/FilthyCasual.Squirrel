@@ -1,0 +1,181 @@
+/* Bewegungsstudie – ruhige, zurückgenommene Oberfläche über der WebGL-Bühne. */
+
+:root {
+  --ink: rgba(38, 38, 36, 0.78);
+  --ink-soft: rgba(38, 38, 36, 0.46);
+  --ink-faint: rgba(38, 38, 36, 0.2);
+  --paper: #b9b8b4;
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --sans: 'Avenir Next', Avenir, 'Helvetica Neue', 'Segoe UI', system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+.stage {
+  position: fixed;
+  inset: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.stage canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+#scene {
+  cursor: crosshair;
+}
+
+#scene.over-nut {
+  cursor: pointer;
+}
+
+#overlay {
+  pointer-events: none;
+}
+
+/* Bildunterschrift wie auf einer Tafel eines Bewegungsatlas. */
+.caption {
+  position: absolute;
+  left: clamp(18px, 3vw, 44px);
+  top: clamp(16px, 3vh, 36px);
+  pointer-events: none;
+}
+
+.caption h1 {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: clamp(17px, 1.5vw, 23px);
+  letter-spacing: 0.01em;
+}
+
+.caption p {
+  margin: 0.35em 0 0;
+  font-size: 10.5px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.controls {
+  position: absolute;
+  right: clamp(18px, 3vw, 44px);
+  top: clamp(16px, 3vh, 36px);
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  font-size: 10.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.controls fieldset {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.controls legend {
+  float: left;
+  padding: 0;
+  margin-right: 10px;
+  color: var(--ink-soft);
+}
+
+.controls button {
+  appearance: none;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: none;
+  padding: 5px 3px 4px;
+  margin: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    border-color 160ms ease;
+}
+
+.controls .tempo button {
+  min-width: 22px;
+  letter-spacing: 0;
+  font-size: 12px;
+}
+
+.controls button:hover,
+.controls button:focus-visible {
+  color: var(--ink);
+  outline: none;
+  border-bottom-color: var(--ink-faint);
+}
+
+.controls button[aria-pressed='true'] {
+  color: var(--ink);
+  border-bottom-color: var(--ink);
+}
+
+.hint {
+  position: absolute;
+  left: clamp(18px, 3vw, 44px);
+  bottom: clamp(14px, 2.6vh, 30px);
+  margin: 0;
+  font-size: 10.5px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+  pointer-events: none;
+}
+
+.notice {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: min(34em, 80vw);
+  height: fit-content;
+  font-family: var(--serif);
+  font-size: 17px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .caption p,
+  .hint {
+    display: none;
+  }
+  .controls {
+    gap: 12px;
+  }
+}
+
+/* Aufnahmemodus der Prüfsequenzen: nur die Bühne. */
+.capture .caption,
+.capture .controls,
+.capture .hint {
+  display: none;
+}

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sciurus vulgaris – Bewegungsstudie</title>
+    <link rel="stylesheet" href="styles/study.css" />
+  </head>
+  <body>
+    <main class="stage">
+      <canvas id="scene" aria-label="Eichhörnchen in Seitenansicht in einem grauen Testraum"></canvas>
+      <canvas id="overlay" aria-hidden="true"></canvas>
+
+      <header class="caption">
+        <h1><em>Sciurus vulgaris</em></h1>
+        <p>Bewegungsstudie · Seitenansicht</p>
+      </header>
+
+      <nav class="controls" aria-label="Steuerung">
+        <fieldset class="tempo">
+          <legend>Zeitlupe</legend>
+          <button type="button" data-time-scale="1" aria-pressed="true">1</button>
+          <button type="button" data-time-scale="0.5" aria-pressed="false">½</button>
+          <button type="button" data-time-scale="0.25" aria-pressed="false">¼</button>
+          <button type="button" data-time-scale="0.1" aria-pressed="false">⅒</button>
+        </fieldset>
+        <button type="button" id="toggle-skeleton" aria-pressed="false">Skelett</button>
+        <button type="button" id="reset">Zum Start</button>
+      </nav>
+
+      <p class="hint">Zeiger führt · Klick auf die Nuss</p>
+      <p class="notice" id="notice" hidden></p>
+    </main>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>

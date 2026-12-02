@@ -1,0 +1,20 @@
+{
+  "name": "filthycasual-squirrel",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Interaktive WebGL-Bewegungsstudie eines europäischen Eichhörnchens (Sciurus vulgaris), auch als Tier auf dem Schreibtisch",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test",
+    "capture": "node tools/capture.mjs",
+    "snapshot": "node tools/snapshot.mjs",
+    "desktop": "node desktop/start.mjs"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0"
+  },
+  "dependencies": {
+    "x11": "^4.4.0"
+  }
+}

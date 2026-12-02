@@ -1,0 +1,60 @@
+/* Ebene über dem Schreibtisch: alles durchsichtig, nur das Tier ist zu sehen. */
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+/* Die Zeichenfläche ist nur so groß wie das Tier und wandert mit ihm. */
+#scene {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+}
+
+/* Die Nuss, solange sie nicht beim Tier liegt: ein kleines Bild, das mit ihr wandert. */
+#nut {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  will-change: transform;
+}
+
+#terrain {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#notice {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  margin: 0;
+  padding: 8px 12px;
+  font: 13px/1.4 system-ui, sans-serif;
+  color: #fff;
+  background: rgba(120, 30, 20, 0.92);
+  border-radius: 6px;
+}
+
+/* Vorschau im Browser (ohne Electron): nachgebaute Fenster auf einem ruhigen Grund. */
+#backdrop {
+  position: absolute;
+  inset: 0;
+  background: #5d6b78;
+}
+#backdrop .window {
+  position: absolute;
+  box-sizing: border-box;
+  background: #e9e9e6;
+  border: 1px solid #2f3338;
+  border-top: 26px solid #3c4148;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
+}
