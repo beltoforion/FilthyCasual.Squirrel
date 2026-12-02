@@ -38,9 +38,11 @@ const cardinals = (prop) => {
  * @param {(windows:Array<{id:string,x:number,y:number,width:number,height:number}>) => void} options.onWindows
  *        wird mit den Fenstern von hinten nach vorn aufgerufen, sobald sich etwas ändert
  * @param {number} [options.ownPid]  Fenster dieses Prozesses (die eigene Ebene) auslassen
+ * @param {(rect:object) => object} [options.toDip]  rechnet ein Rechteck { x, y, width, height }
+ *        aus Bildschirmpixeln in Electrons Maß um; ohne Angabe bleibt es unverändert
  * @returns {Promise<{refresh:() => void, close:() => void}>}
  */
-export function createX11WindowSource({ onWindows, ownPid }) {
+export function createX11WindowSource({ onWindows, ownPid, toDip = (rect) => rect }) {
   return new Promise((resolveSource, rejectSource) => {
     const client = x11.createClient((error, display) => {
       if (error) return rejectSource(error);
@@ -97,9 +99,9 @@ export function createX11WindowSource({ onWindows, ownPid }) {
             property(root, atoms._NET_CURRENT_DESKTOP),
           ]);
           const [currentDesktop] = cardinals(desktop);
-          const windows = (await Promise.all(cardinals(stacking).map((wid) => readWindow(wid, currentDesktop)))).filter(
-            (win) => win && win.width > 0 && win.height > 0,
-          );
+          const windows = (await Promise.all(cardinals(stacking).map((wid) => readWindow(wid, currentDesktop))))
+            .filter((win) => win && win.width > 0 && win.height > 0)
+            .map(({ id, ...rect }) => ({ id, ...toDip(rect) }));
           const key = JSON.stringify(windows);
           if (key !== last) {
             last = key;

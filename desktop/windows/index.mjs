@@ -4,7 +4,12 @@
 // Fensterfunktionen von user32), braucht nur eine weitere Quelle mit dieser Schnittstelle.
 
 /**
- * @param {object} options  onWindows(windows), ownPid
+ * @param {object} options
+ * @param {(windows:Array<{id:string,x:number,y:number,width:number,height:number}>) => void} options.onWindows
+ * @param {number} [options.ownPid]  Fenster dieses Prozesses (die eigene Ebene) auslassen
+ * @param {(rect:{x:number,y:number,width:number,height:number}) => object} [options.toDip]
+ *        rechnet ein Rechteck aus Bildschirmpixeln in Electrons Maß (DIP) um. Gemeldet wird
+ *        bereits umgerechnet; wer meldet, kennt die Eigenheiten seines Systems.
  * @returns {Promise<{refresh:() => void, close:() => void}>}
  */
 export async function createWindowSource(options) {

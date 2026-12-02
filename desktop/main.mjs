@@ -59,20 +59,22 @@ function workArea() {
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
+/**
+ * Bildschirmpixel → Electrons Maß (DIP). Windows skaliert je Bildschirm verschieden und
+ * rechnet selbst um; unter X11 gilt ein Faktor für alle Bildschirme.
+ */
+function toDip(rect) {
+  if (process.platform === 'win32') return screen.screenToDipRect(null, rect);
+  const unit = 1 / screen.getPrimaryDisplay().scaleFactor;
+  return { x: rect.x * unit, y: rect.y * unit, width: rect.width * unit, height: rect.height * unit };
+}
+
 /** Stand an die Seite melden; Koordinaten relativ zur Ebene. */
 function publishDesk() {
   if (!overlay || !pageReady) return;
-  // Die Fensterquelle zählt Gerätepixel, Electron bei skalierter Anzeige größere Einheiten.
-  const unit = 1 / screen.getPrimaryDisplay().scaleFactor;
   overlay.webContents.send('desk', {
     area: { x: 0, y: 0, width: area.width, height: area.height },
-    windows: windows.map((win) => ({
-      id: win.id,
-      x: win.x * unit - area.x,
-      y: win.y * unit - area.y,
-      width: win.width * unit,
-      height: win.height * unit,
-    })),
+    windows: windows.map((win) => ({ ...win, x: win.x - area.x, y: win.y - area.y })),
     pixelsPerMeter: PIXELS_PER_METER,
     showTerrain,
     debug: DEBUG,
@@ -155,6 +157,7 @@ async function start() {
   try {
     windowSource = await createWindowSource({
       ownPid: process.pid,
+      toDip,
       onWindows: (list) => {
         windows = list;
         publishDesk();
