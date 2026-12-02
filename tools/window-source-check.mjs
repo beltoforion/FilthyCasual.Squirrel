@@ -67,6 +67,11 @@ async function check() {
   console.log(`erwartet: ${JSON.stringify(expected)}`);
   console.log(`gemeldet (hinten → vorn): ${JSON.stringify(latest)}`);
   console.log(problems.length ? `FEHLER:\n  ${problems.join('\n  ')}` : 'OK');
+  if (problems.length && process.platform === 'win32') {
+    // Zur Fehlersuche: alle sichtbaren Fenster mit ihren Merkmalen, vor der Auswahl.
+    const { readRawWindows } = await import('../desktop/windows/win32.mjs');
+    for (const win of readRawWindows().filter((w) => w.visible)) console.log(`roh: ${JSON.stringify(win)}`);
+  }
   return problems.length === 0;
 }
 
