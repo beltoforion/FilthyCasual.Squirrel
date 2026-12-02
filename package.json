@@ -1,22 +1,74 @@
 {
   "name": "filthycasual-squirrel",
+  "productName": "FilthyCasual Squirrel",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Interaktive WebGL-Bewegungsstudie eines europäischen Eichhörnchens (Sciurus vulgaris), auch als Tier auf dem Schreibtisch",
   "main": "desktop/main.mjs",
+  "homepage": "https://github.com/beltoforion/FilthyCasual.Squirrel",
+  "author": {
+    "name": "beltoforion",
+    "email": "beltoforion@users.noreply.github.com"
+  },
   "scripts": {
     "start": "node tools/serve.mjs",
     "test": "node --test",
     "capture": "node tools/capture.mjs",
     "snapshot": "node tools/snapshot.mjs",
-    "desktop": "node desktop/start.mjs"
-  },
-  "devDependencies": {
-    "electron": "^45.5.0"
+    "desktop": "node desktop/start.mjs",
+    "dist": "electron-builder --publish never",
+    "dist:linux": "electron-builder --linux deb AppImage --publish never",
+    "dist:win": "electron-builder --win nsis --publish never"
   },
   "dependencies": {
     "koffi": "^3.4.0",
     "x11": "^4.4.0"
+  },
+  "devDependencies": {
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "de.beltoforion.filthycasual.squirrel",
+    "productName": "FilthyCasual Squirrel",
+    "executableName": "filthycasual-squirrel",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "desktop/**",
+      "src/**",
+      "assets/**",
+      "tools/serve.mjs",
+      "package.json"
+    ],
+    "icon": "build/icon.png",
+    "linux": {
+      "target": [
+        "deb",
+        "AppImage"
+      ],
+      "category": "Amusement",
+      "synopsis": "Ein Eichhörnchen, das über den Schreibtisch läuft und an Fenstern klettert",
+      "maintainer": "beltoforion <beltoforion@users.noreply.github.com>",
+      "artifactName": "FilthyCasual-Squirrel-${version}.${ext}"
+    },
+    "deb": {
+      "artifactName": "filthycasual-squirrel_${version}_${arch}.${ext}"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "FilthyCasual-Squirrel-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": true
+    }
   }
 }
