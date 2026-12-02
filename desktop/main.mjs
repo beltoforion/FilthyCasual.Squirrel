@@ -145,7 +145,9 @@ async function start() {
     } else if (info.status) {
       console.log(JSON.stringify(info.status));
     } else if (info.ready) {
-      console.log(`Eichhörnchen läuft (${area.width}×${area.height} Pixel, ${windows.length} Fenster). Beenden über das Symbol in der Leiste oder Strg+C.`);
+      // Windows 11 steckt ein neues Leistensymbol erst in den Überlauf, wo es niemand sucht.
+      const trayHint = process.platform === 'win32' ? 'das Symbol in der Leiste (zunächst im Überlauf hinter dem Pfeil)' : 'das Symbol in der Leiste';
+      console.log(`Eichhörnchen läuft (${area.width}×${area.height} Pixel, ${windows.length} Fenster). Beenden über ${trayHint} oder Strg+C.`);
       if (DEBUG) console.log(`Umgebung des Grafiktreibers: __GL_YIELD=${process.env.__GL_YIELD ?? '(nicht gesetzt)'}`);
     }
   });

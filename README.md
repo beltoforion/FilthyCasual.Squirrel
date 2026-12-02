@@ -79,6 +79,11 @@ npm run desktop
 Beenden über das Symbol in der Leiste oder mit Strg+C im Terminal. Die Ebene ist durchsichtig,
 liegt über allen Fenstern und lässt Mausklicks durch.
 
+Windows 11 steckt neue Leistensymbole zunächst in den Überlauf: Das Eichhörnchen sitzt dort
+hinter dem Pfeil links neben der Uhr. Dauerhaft sichtbar wird es, indem man es von dort auf die
+Leiste zieht oder unter *Einstellungen → Personalisierung → Taskleiste → Weitere Symbole in der
+Taskleiste* einschaltet.
+
 | Einstellung | Wirkung |
 | --- | --- |
 | `SQUIRREL_SCALE=700 npm run desktop` | Größe: Bildschirmpixel je Meter (Vorgabe 600, das Tier ist dann ohne Schwanz etwa 130 Pixel lang) |
@@ -98,8 +103,9 @@ Grenzen des jetzigen Stands:
 
 - Fenster werden unter Linux über X11 (`desktop/windows/x11.mjs`) und unter Windows über die
   Fensterfunktionen von Windows gelesen (`desktop/windows/win32.mjs`). Unter Wayland lässt das
-  System fremde Fenster nicht auslesen. Die Windows-Fassung ist nur auf dem Bau-Rechner von
-  GitHub geprüft (`tools/window-source-check.mjs`), noch nicht auf einem echten Schreibtisch.
+  System fremde Fenster nicht auslesen. Die Windows-Fassung ist auf dem Bau-Rechner von GitHub
+  und auf einem Schreibtisch mit Windows 11 geprüft (`tools/window-source-check.mjs`), dort aber
+  nur mit zwei Bildschirmen ohne Skalierung; mit HiDPI-Skalierung ist sie ungeprüft.
 - Mehrere Bildschirme gelten als eine Fläche mit gemeinsamem Boden; unterschiedlich hohe oder
   übereinander angeordnete Bildschirme sind nicht berücksichtigt.
 - Abgesprungen wird nur von waagrechten Flächen; von einer Seitenkante lässt sich das Tier nur
