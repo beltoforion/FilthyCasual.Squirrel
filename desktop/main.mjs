@@ -4,7 +4,8 @@
 // Dieser Prozess kennt den Schreibtisch und sonst nichts von der Studie: Er meldet der
 // Seite die Arbeitsfläche, die sichtbaren Fenster und den Mauszeiger.
 //
-// Gestartet wird über desktop/start.mjs, das die Umgebung für den Grafiktreiber setzt:
+// Beim Entwickeln wird über desktop/start.mjs gestartet, das die Umgebung für den
+// Grafiktreiber setzt; das installierte Paket startet main.mjs direkt (siehe relaunchForDriver):
 //   npm run desktop
 //   SQUIRREL_SCALE=700 npm run desktop     Bildschirmpixel je Meter (Größe des Tiers)
 
@@ -189,7 +190,25 @@ async function start() {
   if (QUIT_AFTER_S > 0) setTimeout(() => app.quit(), QUIT_AFTER_S * 1000);
 }
 
-if (!app.requestSingleInstanceLock()) {
+/**
+ * Der Nvidia-Treiber wartet auf das nächste Bild sonst in einer Schleife, die einen ganzen
+ * Prozessorkern belegt; mit __GL_YIELD=USLEEP legt er sich schlafen. Die Einstellung muss
+ * stehen, bevor Electron seinen Grafikprozess startet. Beim Entwickeln setzt sie
+ * desktop/start.mjs; im installierten Paket gibt es diesen Starter nicht, dort startet sich
+ * die Anwendung einmal selbst neu. Eine AppImage wird beim Beenden ausgehängt, daher wird
+ * sie über ihre eigene Datei neu gestartet.
+ */
+function relaunchForDriver() {
+  if (process.platform !== 'linux' || !app.isPackaged || process.env.__GL_YIELD) return false;
+  process.env.__GL_YIELD = 'USLEEP';
+  app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args: process.argv.slice(1) } : undefined);
+  app.exit(0);
+  return true;
+}
+
+if (relaunchForDriver()) {
+  // Die neu gestartete Anwendung übernimmt.
+} else if (!app.requestSingleInstanceLock()) {
   console.log('Das Eichhörnchen läuft bereits.');
   app.quit();
 } else {

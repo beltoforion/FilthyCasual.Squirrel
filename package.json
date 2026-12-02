@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Interaktive WebGL-Bewegungsstudie eines europäischen Eichhörnchens (Sciurus vulgaris), auch als Tier auf dem Schreibtisch",
+  "main": "desktop/main.mjs",
   "scripts": {
     "start": "node tools/serve.mjs",
     "test": "node --test",
