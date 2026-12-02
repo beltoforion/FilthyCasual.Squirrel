@@ -8,8 +8,15 @@ body {
   background: transparent;
 }
 
+/* Jedes Tier bekommt hier seine eigene Zeichenfläche und sein Nussbild. */
+#squirrels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 /* Die Zeichenfläche ist nur so groß wie das Tier und wandert mit ihm. */
-#scene {
+#squirrels .scene {
   position: absolute;
   left: 0;
   top: 0;
@@ -17,7 +24,7 @@ body {
 }
 
 /* Die Nuss, solange sie nicht beim Tier liegt: ein kleines Bild, das mit ihr wandert. */
-#nut {
+#squirrels .nut {
   position: absolute;
   left: 0;
   top: 0;

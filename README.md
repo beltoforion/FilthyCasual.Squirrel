@@ -71,6 +71,16 @@ einen ruhigen Platz – bevorzugt auf ein Fenster –, setzt sich auf, hält sie
 und nagt sie in rund zehn Sekunden auf. Sobald du die Maus bewegst, steht es auf und kommt zu
 dir; eine angefressene Nuss behält es dabei im Maul.
 
+Über das Leistensymbol lässt sich ein zweites Tier dazuholen. Zu zweit jagen sie sich, sobald
+die Maus ruht: Eines ist Jäger, das andere flieht – es läuft nicht stur davon, sondern einen
+Zufluchtsort an, verschnauft dort kurz und sucht sich den nächsten; dabei weicht es auch nach
+oben auf die Fenster aus. Bei Berührung tauschen sie die Rollen, nach drei Wechseln machen sie
+Pause und gehen wieder ihren eigenen Nüssen nach. Jede Mausbewegung bricht die Jagd ab, dann
+kommen beide zu dir.
+
+Die Atempause am Zufluchtsort ist nötig: Jäger und Beute laufen gleich schnell, ein stures
+Davonlaufen hielte den Abstand für immer gleich und es gäbe nie eine Berührung.
+
 ```sh
 npm install                 # einmalig: lädt Electron (rund 250 MB)
 npm run desktop
@@ -86,8 +96,21 @@ Taskleiste* einschaltet.
 
 | Einstellung | Wirkung |
 | --- | --- |
-| `SQUIRREL_SCALE=700 npm run desktop` | Größe: Bildschirmpixel je Meter (Vorgabe 600, das Tier ist dann ohne Schwanz etwa 130 Pixel lang) |
+| Leistensymbol → „Ein/Zwei Eichhörnchen“ | wie viele Tiere unterwegs sind; zu zweit jagen sie sich bei ruhender Maus |
+| Leistensymbol → „Erst nach 3 Minuten Untätigkeit“ | die Ebene bleibt verborgen, bis so lange weder Maus noch Tastatur angerührt wurden; bei der nächsten Eingabe verschwindet sie sofort wieder |
 | Leistensymbol → „Gelände anzeigen“ | zeichnet die erkannten Kanten (grün begehbar, blau kletterbar) und die Sprünge ein |
+| `SQUIRREL_SCALE=700 npm run desktop` | Größe: Bildschirmpixel je Meter (Vorgabe 600, das Tier ist dann ohne Schwanz etwa 130 Pixel lang) |
+| `SQUIRREL_COUNT=2 npm run desktop` | Anzahl der Tiere für diesen Lauf, ohne das Gemerkte zu ändern (zum Ausprobieren) |
+| `SQUIRREL_IDLE_ONLY=1 SQUIRREL_IDLE_AFTER=20 npm run desktop` | Untätigkeits-Modus mit eigener Schwelle in Sekunden (Vorgabe 180) |
+
+Die beiden Menüpunkte werden gemerkt und gelten beim nächsten Start wieder; sie liegen in
+`einstellungen.json` neben den übrigen Daten des Programms (unter Windows
+`%APPDATA%\FilthyCasual Squirrel`, unter Linux `~/.config/FilthyCasual Squirrel`). Die
+Umgebungsvariablen stechen das Gemerkte, ohne es zu überschreiben.
+
+Die Untätigkeit liest Electron vom System ab. Unter Linux braucht das X11; unter Wayland bleibt
+der Wert bei 0, dann schaltet sich der Modus mit einer Meldung wieder ab, statt die Tiere für
+immer zu verbergen.
 
 Was als Gelände zählt:
 
@@ -113,7 +136,8 @@ Grenzen des jetzigen Stands:
 
 Ohne Electron lässt sich das Verhalten im Browser ansehen: `npm start`, dann
 `http://127.0.0.1:5173/desktop/overlay.html?terrain=1` – dort stehen nachgebaute Fenster, und der
-Mauszeiger der Seite führt.
+Mauszeiger der Seite führt. Mit `&squirrels=2` lässt sich die Jagd ansehen, ohne sie auf den
+eigenen Schreibtisch zu lassen.
 
 ## Aufbau
 
@@ -122,7 +146,8 @@ index.html                 schlanker Einstieg
 styles/study.css           Oberfläche
 desktop/                   Schreibtischfassung
   start.mjs                startet Electron mit den Einstellungen für den Grafiktreiber
-  main.mjs                 Electron: durchsichtige Ebene, Mauszeiger, Fensterliste
+  main.mjs                 Electron: durchsichtige Ebene, Mauszeiger, Fensterliste, Leistenmenü
+  settings.mjs             gemerkte Menüeinstellungen (Anzahl, Untätigkeits-Modus)
   windows/                 Fensterquelle je Betriebssystem (X11, Windows)
   overlay.html, .js, .css  Seite der Ebene: Gastgeber → Simulation → Darstellung
   demoHost.js              Ersatz für Electron im Browser (nachgebaute Fenster)
@@ -159,6 +184,7 @@ src/
     nut/nutInteraction.js    Nuss (liegen, fallen, tragen) und Aufnehmen mit dem Maul
     nut/eatManeuver.js       Aufsetzen, Nuss mit den Vorderpfoten halten, Nagen
     behaviour/foraging.js    Eigenleben auf dem Schreibtisch: Nuss holen, wegtragen, fressen
+    behaviour/chase.js       zu zweit: jagen, fliehen, Rollentausch bei Berührung
   render/
     camera.js, gl.js, sceneRenderer.js, roomRenderer.js, studyOverlay.js
     squirrel/
@@ -191,6 +217,7 @@ Die Simulation kennt weder Bildschirm noch Renderer. Sie erhält nur das Bewegun
 | Raummaße | `world/testRoom.js` | `POST`, `PODESTS`, `NUT_HOME` |
 | Schreibtisch: Sprungweite, nötiger Platz, Mindestlängen der Kanten | `world/desktopTerrain.js` | `DESKTOP` |
 | Schreibtisch: Wartezeit, Abstand der Nüsse, Fressplatz | `simulation/behaviour/foraging.js` | `FORAGING` |
+| Jagd: Berührungsabstand, Atempause, Wechsel je Runde | `simulation/behaviour/chase.js` | `CHASE` |
 | Sitzhaltung und Nagen | `simulation/nut/eatManeuver.js` | `EATING` |
 
 Längen stehen in Metern, Zeiten in Sekunden, Winkel in Radiant, Geschwindigkeiten in m/s.

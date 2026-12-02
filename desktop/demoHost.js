@@ -3,6 +3,7 @@
 // das Verhalten ohne Schreibtisch ansehen und für Prüfaufnahmen fernsteuern.
 //
 //   desktop/overlay.html?terrain=1&scale=600&windows=[{"id":"a","x":300,"y":400,"width":500,"height":350}]
+//   desktop/overlay.html?squirrels=2   zwei Tiere, die sich bei ruhendem Zeiger jagen
 
 const DEFAULT_WINDOWS = [
   { id: 'a', x: 260, y: 470, width: 520, height: 330 },
@@ -23,6 +24,7 @@ export function createDemoHost() {
     pixelsPerMeter: Number(params.get('scale') ?? 600),
     showTerrain: params.get('terrain') === '1',
     forage: params.get('forage') !== '0',
+    squirrels: Number(params.get('squirrels') ?? 1),
   });
   const publish = () => {
     backdrop.replaceChildren(

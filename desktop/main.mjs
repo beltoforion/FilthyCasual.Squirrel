@@ -9,16 +9,22 @@
 //   npm run desktop
 //   SQUIRREL_SCALE=700 npm run desktop     Bildschirmpixel je Meter (Größe des Tiers)
 
-import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen } from 'electron';
+import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, powerMonitor, screen } from 'electron';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../tools/serve.mjs';
 import { relaunchTarget } from './relaunch.mjs';
+import { DEFAULT_SETTINGS, MAX_SQUIRRELS, readSettings } from './settings.mjs';
 import { createWindowSource } from './windows/index.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+
+// Beim Entwickeln heißt die Anwendung sonst "Electron" und legt ihre Daten woanders ab als
+// das installierte Paket – die gemerkten Einstellungen lägen dann in zwei Dateien. Der Name
+// muss stehen, bevor zum ersten Mal nach einem Pfad gefragt wird.
+app.setName('FilthyCasual Squirrel');
 
 // Notbetrieb ohne Grafikbeschleunigung (etwa wenn Treiber und Kernmodul nach einem Update
 // nicht zusammenpassen): SQUIRREL_SOFTWARE=1 zeichnet mit SwiftShader auf dem Prozessor.
@@ -40,6 +46,12 @@ const DEBUG = process.env.SQUIRREL_DEBUG === '1';
  */
 const AUTOPILOT = process.env.SQUIRREL_AUTOPILOT === '1';
 const AREA_OVERRIDE = process.env.SQUIRREL_AREA?.split(',').map(Number);
+/**
+ * Im Untätigkeits-Modus erscheinen die Tiere erst nach so vielen Sekunden ohne Eingabe
+ * und verschwinden bei der nächsten wieder. So oft wird nachgesehen.
+ */
+const IDLE_APPEAR_S = Number(process.env.SQUIRREL_IDLE_AFTER ?? 180);
+const IDLE_POLL_MS = 1000;
 
 let overlay = null;
 let tray = null;
@@ -48,6 +60,34 @@ let area = null;
 let windows = [];
 let showTerrain = process.env.SQUIRREL_TERRAIN === '1';
 let pageReady = false;
+/** Im Untätigkeits-Modus: ob die Ebene gerade zu sehen ist. */
+let onStage = true;
+
+/**
+ * Gemerkte Einstellungen neben den übrigen Daten des Programms. Nur was im Leistenmenü
+ * steht; alles andere kommt über die Umgebung und gilt nur für den Lauf.
+ */
+const settings = { ...DEFAULT_SETTINGS };
+const settingsFile = () => join(app.getPath('userData'), 'einstellungen.json');
+
+function loadSettings() {
+  let stored = null;
+  try {
+    stored = readFileSync(settingsFile(), 'utf8');
+  } catch {
+    // Beim ersten Start gibt es die Datei noch nicht; dann gelten die Vorgaben.
+  }
+  Object.assign(settings, readSettings(stored, process.env));
+  if (DEBUG) console.log(`Einstellungen aus ${settingsFile()}: ${stored ? JSON.stringify(stored) : '(keine Datei)'} → ${JSON.stringify(settings)}`);
+}
+
+function saveSettings() {
+  try {
+    writeFileSync(settingsFile(), `${JSON.stringify(settings, null, 2)}\n`);
+  } catch (error) {
+    console.warn(`Einstellung konnte nicht gemerkt werden: ${error.message}`);
+  }
+}
 
 /** Umfassendes Rechteck der Arbeitsflächen aller Bildschirme. */
 function workArea() {
@@ -81,8 +121,26 @@ function publishDesk() {
     windows: windows.map((win) => ({ ...win, x: win.x - area.x, y: win.y - area.y })),
     pixelsPerMeter: PIXELS_PER_METER,
     showTerrain,
+    squirrels: settings.squirrels,
     debug: DEBUG,
   });
+}
+
+/**
+ * Ebene zeigen oder verbergen (Untätigkeits-Modus). Beim Erscheinen beginnen die Tiere von
+ * vorn, damit sie vom Bildschirmrand hereinkommen und nicht mitten im Bild auftauchen.
+ */
+function setOnStage(visible) {
+  if (visible === onStage || !overlay || overlay.isDestroyed()) return;
+  onStage = visible;
+  if (DEBUG) console.log(`Ebene ${visible ? 'erscheint' : 'verschwindet'} (Untätigkeit ${powerMonitor.getSystemIdleTime()} s)`);
+  if (visible) {
+    overlay.showInactive();
+    overlay.setAlwaysOnTop(true, 'screen-saver');
+    if (pageReady) overlay.webContents.send('restart');
+  } else {
+    overlay.hide();
+  }
 }
 
 function fitToScreens() {
@@ -91,11 +149,28 @@ function fitToScreens() {
   publishDesk();
 }
 
-function createTray() {
-  tray = new Tray(nativeImage.createFromPath(join(HERE, 'icon.png')));
-  tray.setToolTip('Eichhörnchen');
-  const menu = () =>
-    Menu.buildFromTemplate([
+function buildMenu() {
+  const minutes = Math.round(IDLE_APPEAR_S / 60);
+  return Menu.buildFromTemplate([
+      {
+        label: 'Ein Eichhörnchen',
+        type: 'radio',
+        checked: settings.squirrels === 1,
+        click: () => setSquirrels(1),
+      },
+      {
+        label: 'Zwei Eichhörnchen, die sich jagen',
+        type: 'radio',
+        checked: settings.squirrels === 2,
+        click: () => setSquirrels(2),
+      },
+      { type: 'separator' },
+      {
+        label: `Erst nach ${minutes} Minuten Untätigkeit`,
+        type: 'checkbox',
+        checked: settings.idleOnly,
+        click: (item) => setIdleOnly(item.checked),
+      },
       {
         label: 'Gelände anzeigen',
         type: 'checkbox',
@@ -105,13 +180,61 @@ function createTray() {
           publishDesk();
         },
       },
-      { type: 'separator' },
-      { label: 'Beenden', click: () => app.quit() },
-    ]);
-  tray.setContextMenu(menu());
+    { type: 'separator' },
+    { label: 'Beenden', click: () => app.quit() },
+  ]);
+}
+
+/** Menü neu aufbauen, wenn sich eine Einstellung nicht über das Menü selbst geändert hat. */
+function refreshMenu() {
+  tray?.setContextMenu(buildMenu());
+}
+
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(join(HERE, 'icon.png')));
+  tray.setToolTip('Eichhörnchen');
+  tray.setContextMenu(buildMenu());
+}
+
+/** Anzahl der Tiere ändern, merken und der Seite melden. */
+function setSquirrels(count) {
+  if (settings.squirrels === count) return;
+  settings.squirrels = count;
+  saveSettings();
+  publishDesk();
+}
+
+/** Untätigkeits-Modus ein- oder ausschalten. Beim Ausschalten kommen die Tiere sofort. */
+function setIdleOnly(enabled) {
+  settings.idleOnly = enabled;
+  saveSettings();
+  if (!enabled) setOnStage(true);
+  else setOnStage(powerMonitor.getSystemIdleTime() >= IDLE_APPEAR_S);
+}
+
+/**
+ * Untätigkeit beobachten. getSystemIdleTime zählt Sekunden ohne Tastatur und Maus; unter
+ * Linux braucht es dafür X11 (unter Wayland bleibt der Wert 0 und die Tiere kämen nie).
+ */
+function watchIdle() {
+  setInterval(() => {
+    if (!settings.idleOnly) return;
+    let idle = 0;
+    try {
+      idle = powerMonitor.getSystemIdleTime();
+    } catch (error) {
+      console.warn(`Untätigkeit ist nicht ablesbar: ${error.message} Die Tiere bleiben sichtbar.`);
+      settings.idleOnly = false;
+      setOnStage(true);
+      refreshMenu();
+      return;
+    }
+    setOnStage(idle >= IDLE_APPEAR_S);
+  }, IDLE_POLL_MS);
 }
 
 async function start() {
+  loadSettings();
   area = workArea();
   overlay = new BrowserWindow({
     ...area,
@@ -159,6 +282,8 @@ async function start() {
   overlay.showInactive();
   // Manche Fenstermanager verkleinern ein neues Fenster auf einen Bildschirm; die Größe erneut setzen.
   overlay.setBounds(area);
+  // Im Untätigkeits-Modus bleibt die Ebene verborgen, bis lange genug nichts geschah.
+  if (settings.idleOnly) setOnStage(false);
 
   try {
     windowSource = await createWindowSource({
@@ -175,7 +300,8 @@ async function start() {
 
   let lastCursor = '';
   setInterval(() => {
-    if (!pageReady || overlay.isDestroyed()) return;
+    // Verborgen braucht die Seite den Zeiger nicht; sie fällt dann von selbst in die Ruhe.
+    if (!pageReady || !onStage || overlay.isDestroyed()) return;
     const sweep = 0.5 + 0.45 * Math.sin(Date.now() / 900);
     const point = AUTOPILOT
       ? { x: Math.round(area.x + area.width * sweep), y: area.y + area.height - 10 }
@@ -192,6 +318,7 @@ async function start() {
   } catch (error) {
     console.warn(`Kein Symbol in der Leiste: ${error.message} Beenden mit Strg+C.`);
   }
+  watchIdle();
   if (QUIT_AFTER_S > 0) setTimeout(() => app.quit(), QUIT_AFTER_S * 1000);
 }
 
