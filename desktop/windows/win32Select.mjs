@@ -9,10 +9,12 @@ const SHELL_CLASSES = new Set(['Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_Sec
 
 /**
  * @param {Array<{hwnd:string, visible:boolean, iconic:boolean, cloaked:boolean, toolWindow:boolean,
+ *   transparent:boolean,
  *   titleLength:number, className:string, pid:number,
  *   frame:{left:number, top:number, right:number, bottom:number}|null}>} raw
  *   Fenster in der Reihenfolge von EnumWindows (vorn zuerst); `frame` ist der sichtbare
- *   Rahmen in Bildschirmpixeln, null wenn das Fenster inzwischen geschlossen ist
+ *   Rahmen in Bildschirmpixeln, null wenn das Fenster inzwischen geschlossen ist;
+ *   `transparent`: klickdurchlässig (WS_EX_TRANSPARENT), etwa Overlays anderer Programme
  * @param {object} options  ownPid: Fenster dieses Prozesses auslassen;
  *   toDip: Rechteck in Electrons Maß umrechnen (ohne Angabe unverändert)
  * @returns {Array<{id:string, x:number, y:number, width:number, height:number}>} hinten → vorn
@@ -20,7 +22,7 @@ const SHELL_CLASSES = new Set(['Progman', 'WorkerW', 'Shell_TrayWnd', 'Shell_Sec
 export function selectWindows(raw, { ownPid, toDip = (rect) => rect } = {}) {
   const chosen = [];
   for (const win of raw) {
-    if (!win.visible || win.iconic || win.cloaked || win.toolWindow || win.titleLength === 0) continue;
+    if (!win.visible || win.iconic || win.cloaked || win.toolWindow || win.transparent || win.titleLength === 0) continue;
     if (win.pid === ownPid || SHELL_CLASSES.has(win.className) || !win.frame) continue;
     const { left, top, right, bottom } = win.frame;
     if (right <= left || bottom <= top) continue;

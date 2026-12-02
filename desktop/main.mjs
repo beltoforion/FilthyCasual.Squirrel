@@ -11,9 +11,11 @@
 
 import { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, screen } from 'electron';
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startServer } from '../tools/serve.mjs';
+import { relaunchTarget } from './relaunch.mjs';
 import { createWindowSource } from './windows/index.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -196,14 +198,19 @@ async function start() {
  * Prozessorkern belegt; mit __GL_YIELD=USLEEP legt er sich schlafen. Die Einstellung muss
  * stehen, bevor Electron seinen Grafikprozess startet. Beim Entwickeln setzt sie
  * desktop/start.mjs; im installierten Paket gibt es diesen Starter nicht, dort startet sich
- * die Anwendung einmal selbst neu. app.relaunch() gibt eine erst hier gesetzte Variable
- * nicht weiter; der neue Prozess wird deshalb selbst gestartet. Eine AppImage wird beim
- * Beenden ausgehängt, daher startet sie über ihre eigene Datei neu.
+ * die Anwendung einmal selbst neu (wann und womit: relaunch.mjs). app.relaunch() gibt eine
+ * erst hier gesetzte Variable nicht weiter; der neue Prozess wird deshalb selbst gestartet.
  */
 function relaunchForDriver() {
   if (DEBUG) console.log(`Start ${process.pid}: __GL_YIELD=${process.env.__GL_YIELD ?? '(fehlt)'}, Paket=${app.isPackaged}, APPIMAGE=${process.env.APPIMAGE ?? '-'}`);
-  if (process.platform !== 'linux' || !app.isPackaged || process.env.__GL_YIELD) return false;
-  const executable = process.env.APPIMAGE ?? process.execPath;
+  const executable = relaunchTarget({
+    platform: process.platform,
+    isPackaged: app.isPackaged,
+    env: process.env,
+    execPath: process.execPath,
+    exists: existsSync,
+  });
+  if (!executable) return false;
   spawn(executable, process.argv.slice(1), {
     env: { ...process.env, __GL_YIELD: 'USLEEP' },
     detached: true,

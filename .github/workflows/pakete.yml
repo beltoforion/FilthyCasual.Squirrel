@@ -43,11 +43,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Prüft die Windows-Fensterquelle an zwei echten Fenstern. Hat der Rechner keine
-      # Arbeitsoberfläche, schlägt der Schritt fehl, ohne den Bau aufzuhalten.
+      # Der eingebaute Webserver muss die Seite der Ebene auf jedem System ausliefern
+      # (unter Windows mit Rückstrich-Pfaden).
+      - name: Webserver prüfen
+        run: node tools/serve-check.mjs
+      # Prüft die Windows-Fensterquelle an zwei echten Fenstern (der Windows-Rechner von
+      # GitHub hat eine Arbeitsoberfläche).
       - name: Fensterquelle prüfen
         if: runner.os == 'Windows'
-        continue-on-error: true
         run: npx electron tools/window-source-check.mjs
       - name: Pakete bauen
         run: npx electron-builder ${{ matrix.ziel }} --publish never

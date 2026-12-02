@@ -14,6 +14,7 @@ const raw = (hwnd, overrides = {}) => ({
   iconic: false,
   cloaked: false,
   toolWindow: false,
+  transparent: false,
   titleLength: 12,
   className: 'Notepad',
   pid: 100,
@@ -61,4 +62,11 @@ test('rechnet jedes Rechteck mit toDip um', () => {
   const toDip = (r) => ({ x: r.x / 1.5, y: r.y / 1.5, width: r.width / 1.5, height: r.height / 1.5 });
   const result = selectWindows([raw('w', { frame: { left: 150, top: 300, right: 750, bottom: 900 } })], { ownPid: OWN_PID, toDip });
   assert.deepEqual(result, [{ id: 'w', x: 100, y: 200, width: 400, height: 400 }]);
+});
+
+test('lässt unsichtbare, klickdurchlässige Ebenen anderer Programme aus', () => {
+  // Etwa Overlays von Grafiktreibern oder Aufnahmeprogrammen: sichtbar, mit Titel, über den
+  // ganzen Bildschirm – sie würden alle Fensterkanten dahinter verdecken.
+  const overlay = raw('overlay', { transparent: true, frame: { left: 0, top: 0, right: 1920, bottom: 1080 } });
+  assert.deepEqual(ids(selectWindows([overlay, raw('ok')], { ownPid: OWN_PID })), ['ok']);
 });

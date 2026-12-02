@@ -17,6 +17,8 @@ import { selectWindows } from './win32Select.mjs';
 const POLL_MS = 100;
 const GWL_EXSTYLE = -20;
 const WS_EX_TOOLWINDOW = 0x80;
+/** Klickdurchlässig: Overlays anderer Programme (und die eigene Ebene) zählen nicht als Gelände. */
+const WS_EX_TRANSPARENT = 0x20;
 const DWMWA_EXTENDED_FRAME_BOUNDS = 9;
 const DWMWA_CLOAKED = 14;
 
@@ -49,7 +51,7 @@ function bind() {
 function describe(hwnd) {
   const a = api;
   const visible = a.IsWindowVisible(hwnd);
-  const base = { hwnd: koffi.address(hwnd).toString(16), visible, iconic: false, cloaked: false, toolWindow: false, titleLength: 0, className: '', pid: 0, frame: null };
+  const base = { hwnd: koffi.address(hwnd).toString(16), visible, iconic: false, cloaked: false, toolWindow: false, transparent: false, titleLength: 0, className: '', pid: 0, frame: null };
   if (!visible) return base; // Unsichtbare Fenster sind die meisten; sie brauchen keine weiteren Abfragen.
   const classBuffer = new Uint16Array(64);
   const classLength = a.GetClassNameW(hwnd, classBuffer, classBuffer.length);
@@ -59,11 +61,13 @@ function describe(hwnd) {
   const rect = {};
   const hasRect = a.DwmGetRect(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, rect, koffi.sizeof(a.RECT)) === 0;
   a.DwmGetInt(hwnd, DWMWA_CLOAKED, cloaked, 4);
+  const exStyle = Number(a.GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
   return {
     ...base,
     iconic: a.IsIconic(hwnd),
     cloaked: cloaked[0] !== 0,
-    toolWindow: (Number(a.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)) & WS_EX_TOOLWINDOW) !== 0,
+    toolWindow: (exStyle & WS_EX_TOOLWINDOW) !== 0,
+    transparent: (exStyle & WS_EX_TRANSPARENT) !== 0,
     titleLength: a.GetWindowTextLengthW(hwnd),
     className: String.fromCharCode(...classBuffer.subarray(0, Math.max(classLength, 0))),
     pid: pid[0],
