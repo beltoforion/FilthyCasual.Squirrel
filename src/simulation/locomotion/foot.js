@@ -50,6 +50,8 @@ export class Foot {
     this.swing = null;
     /** Zeit seit dem letzten Aufsetzen [s]; der Renderer liest daraus das Einfedern. */
     this.timeSinceTouchdown = 1;
+    /** Die Pfote war im Takt zum Lösen an der Reihe, durfte aber nicht (zu wenige andere trugen). */
+    this.liftPostponed = false;
   }
 
   get planted() {

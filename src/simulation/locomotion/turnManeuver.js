@@ -164,7 +164,7 @@ export class TurnManeuver {
    * Die Pfoten greifen dem schwenkenden Körper schrittweise nach; so bleibt jeder Griff
    * in Reichweite des Laufs.
    */
-  #wantedContact(foot, progress) {
+  #wantedContact(foot, progress, girdleNow = null) {
     const locomotion = this.locomotion;
     const { pelvis, thorax } = this.#girdles(progress);
     const girdle = foot.pair === 'hind' ? pelvis : thorax;
@@ -172,20 +172,42 @@ export class TurnManeuver {
     const turned = this.yawAt(fraction, progress) > Math.PI / 2;
     const heading = turned ? this.newHeading : locomotion.heading;
     const placement = locomotion.standPlacement(foot.pair, turned ? this.after.surface : this.before);
-    const point = [0, 1, 2].map(
-      (k) => girdle.origin[k] + girdle.forward[k] * placement.along + girdle.lateral[k] * foot.side * placement.halfTrack,
-    );
     const track = locomotion.track;
     // Der Bezugspunkt wird aus der Bahn gelesen: Sie kann sich während der Wende mit
     // ihrem Träger verschoben haben.
     const middlePoint = track.surfaceAt(this.middleS).point;
-    const along =
-      (point[0] - middlePoint[0]) * this.trackTangent[0] + (point[1] - middlePoint[1]) * this.trackTangent[1];
-    const s = clamp(this.middleS + along, 0.004, track.length - 0.004);
     const headDown = heading * this.trackTangent[1] < -0.5;
     const toeSign = foot.pair === 'hind' && this.onTrunk && headDown ? -1 : 1;
-    const halfDepth = track.segmentAt(s).halfDepth - 0.01;
-    return { trackId: locomotion.trackId, s, z: clamp(point[2], -halfDepth, halfDepth), heading, toeSign };
+    const contactAt = (reach) => {
+      const point = [0, 1, 2].map(
+        (k) => girdle.origin[k] + girdle.forward[k] * reach + girdle.lateral[k] * foot.side * placement.halfTrack,
+      );
+      const along =
+        (point[0] - middlePoint[0]) * this.trackTangent[0] + (point[1] - middlePoint[1]) * this.trackTangent[1];
+      const s = clamp(this.middleS + along, 0.004, track.length - 0.004);
+      const halfDepth = track.segmentAt(s).halfDepth - 0.01;
+      return { trackId: locomotion.trackId, s, z: clamp(point[2], -halfDepth, halfDepth), heading, toeSign };
+    };
+    let contact = contactAt(placement.along);
+    if (!this.onTrunk) return contact;
+    // Am Stamm muss der Griff in Reichweite des Laufs liegen: von dort, wo der Gürtel beim
+    // Aufsetzen sein wird, und von dort, wo er jetzt ist – die Drehung wartet, solange Pfoten
+    // umgreifen, der Gürtel kommt also später an als vorausberechnet. Das betrifft vor allem
+    // den umgedrehten Hinterfuß, der kopfabwärts weit hinter dem Becken hält. Der Griff rückt
+    // zum Gürtel, bis der Lauf ihn erreicht; die Pfote setzt später nach.
+    const distanceFrom = (origin) => {
+      const surfacePoint = track.surfaceAt(contact.s).point;
+      return Math.hypot(surfacePoint[0] - origin[0], surfacePoint[1] - origin[1], contact.z - origin[2]);
+    };
+    const limit = locomotion.touchdownReach(foot, contact);
+    const limitNow = locomotion.touchdownReach(foot, { toeSign: 1 });
+    let reach = placement.along;
+    for (let i = 0; i < 6; i++) {
+      if (distanceFrom(girdle.origin) <= limit && (!girdleNow || distanceFrom(girdleNow) <= limitNow)) break;
+      reach *= 0.78;
+      contact = contactAt(reach);
+    }
+    return contact;
   }
 
   update(dt) {
@@ -247,7 +269,7 @@ export class TurnManeuver {
     for (const foot of this.order) {
       const girdle = foot.pair === 'hind' ? pelvis.origin : thorax.origin;
       if (foot.mode === 'stance' && !(this.rearing && foot.pair === 'fore' && progress < TURN.rearEnd)) {
-        const wanted = this.#wantedContact(foot, ahead);
+        const wanted = this.#wantedContact(foot, ahead, girdle);
         const pose = contactPose(terrain, wanted, foot.pair);
         const error = Math.hypot(
           pose.surfacePoint[0] - foot.surfacePoint[0],

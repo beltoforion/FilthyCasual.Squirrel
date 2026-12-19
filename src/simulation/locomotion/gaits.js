@@ -133,7 +133,9 @@ function climbUp(v) {
     dutyHind: 0.58,
     dutyFore: 0.58,
     touchdownPhase: [0.0, 0.05, 0.5, 0.56],
-    stanceCenterHind: -0.04, // Hinterpfoten stemmen unterhalb des Beckens
+    // Im Halt sitzen die Hinterpfoten auf Höhe der Hüfte, die Ferse am Schwanzansatz; im Aufstieg
+    // setzen sie knapp vor der Hüfte auf und stemmen bis weit dahinter.
+    stanceCenterHind: mix(-0.012, -0.04, smoothstep(0.1, 0.5, v)),
     stanceCenterFore: 0.02, // Vorderpfoten greifen oberhalb der Schulter, etwa auf Ohrhöhe
     bodyDrop: 0,
     footLiftHind: 0.012,
@@ -161,7 +163,9 @@ function climbDown(v) {
     dutyHind: 0.77,
     dutyFore: 0.77,
     touchdownPhase: [0.0, 0.5, 0.75, 0.25],
-    stanceCenterHind: -0.07,
+    // Die Hinterläufe hängen nach hinten: im Halt fast gestreckt neben dem Schwanzansatz, im
+    // Abstieg greifen sie in kurzen Schritten nach.
+    stanceCenterHind: mix(-0.122, -0.07, smoothstep(0.1, 0.4, v)),
     stanceCenterFore: 0.03,
     bodyDrop: 0,
     footLiftHind: 0.011,
@@ -191,13 +195,16 @@ function blendGaits(a, b, t) {
 
 /**
  * Haltung des Rumpfs je Untergrund: Abstand der Wirbelsäule (Becken- und Schulterknoten)
- * von der Fläche und halbe Spurbreite [m]. Am Stamm liegen Bauch und Keulen an; weil der
- * Rumpf etwa 5 cm tief ist, verläuft die Wirbelsäule dann rund 5 cm über der Rinde. Der
- * Brustkorb steht etwas weiter ab, die Pfoten greifen weit gespreizt.
+ * von der Fläche und halbe Spurbreite [m]. Am Stamm hockt das Tier wie am Boden, es liegt
+ * nicht mit dem Bauch an: Auf Profilfotos steht die Rückenlinie über dem Becken rund 8 cm
+ * von der Rinde ab (geschätzt an der Kopflänge), und aus den Segmentwinkeln, die Schmidt &
+ * Fischer (2011) am 60° steilen Ast gemessen haben, ergibt sich mit den Knochenlängen hier
+ * eine Hüfthöhe von etwa 7 cm. Zwischen Rücken und Rinde sitzt die Keule mit dem
+ * angewinkelten Hinterlauf. Die Pfoten greifen breiter als am Boden.
  */
 export const POSTURE = Object.freeze({
   level: Object.freeze({ hipClearance: 0.072, shoulderClearance: 0.064, halfTrackHind: 0.026, halfTrackFore: 0.021 }),
-  trunk: Object.freeze({ hipClearance: 0.05, shoulderClearance: 0.054, halfTrackHind: 0.036, halfTrackFore: 0.03 }),
+  trunk: Object.freeze({ hipClearance: 0.07, shoulderClearance: 0.066, halfTrackHind: 0.036, halfTrackFore: 0.03 }),
 });
 
 /**

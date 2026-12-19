@@ -40,6 +40,14 @@ const GATHER_BRAKING = 10;
  */
 const TOUCHDOWN_REACH_M = Object.freeze({ hind: 0.118, fore: 0.088 });
 const STANCE_REACH_M = Object.freeze({ hind: 0.128, fore: 0.098 });
+/**
+ * Ein umgedrehter Hinterfuß (Abstieg kopfvoran) hält weiter hinter dem Becken, als die beiden
+ * Grenzen oben erlauben: Das Hüftgelenk liegt rund 2 cm hinter dem Beckenknoten, also dem
+ * Griff zugewandt, und der Lauf hängt nach hinten gestreckt. Zugabe beim Fassen eines Griffs
+ * und – kleiner, damit ein wartender Rumpf den Lauf nicht überstreckt – beim Halten [m].
+ * Hat das Becken den Stamm verlassen, liegt die Hüfte vom Griff abgewandt: Dann wird abgezogen.
+ */
+const REVERSED_REACH_M = Object.freeze({ touchdown: 0.028, stance: 0.02, offTrunk: 0 });
 
 export class PathLocomotion {
   constructor(terrain, feet) {
@@ -247,6 +255,8 @@ export class PathLocomotion {
     };
     body.turn = null;
     body.brake = brake;
+    /** 0 = Halt, 1 = in Bewegung; die Beinlösung hebt beim Klettern damit die Ferse. */
+    body.drive = travel;
     this.body = body;
     return body;
   }
@@ -319,6 +329,16 @@ export class PathLocomotion {
     };
   }
 
+  /** Größter räumlicher Abstand vom Gürtelknoten, in dem eine Pfote diesen Griffpunkt neu fassen darf [m]. */
+  touchdownReach(foot, contact) {
+    return TOUCHDOWN_REACH_M[foot.pair] + this.#reversedReach(contact, 'touchdown');
+  }
+
+  #reversedReach(contact, phase) {
+    if (contact.toeSign >= 0) return 0;
+    return mix(REVERSED_REACH_M.offTrunk, REVERSED_REACH_M[phase], this.surface.trunkHind ?? 0);
+  }
+
   /** Am Stamm müssen nach dem Lösen einer Pfote noch genügend andere tragen. */
   #mayLift(foot) {
     const others = this.feet.filter((other) => other !== foot && other.planted);
@@ -363,7 +383,7 @@ export class PathLocomotion {
   reachableContact(foot, girdleS, along, travel = 0) {
     const limit = TOUCHDOWN_REACH_M[foot.pair] + 0.8 * travel;
     let contact = this.contactAt(foot, girdleS, along);
-    for (let i = 0; i < 7 && this.#distanceFromGirdle(foot.pair, contact) > limit; i++) {
+    for (let i = 0; i < 7 && this.#distanceFromGirdle(foot.pair, contact) > limit + this.#reversedReach(contact, 'touchdown'); i++) {
       along *= 0.78;
       contact = this.contactAt(foot, girdleS, along);
     }
@@ -399,6 +419,8 @@ export class PathLocomotion {
         foot.beginSwing(this.terrain, rest, RECOVER_STEP_DURATION_S, 0.008, [0, 0, 0], girdle);
       }
 
+      if (foot.mode !== 'stance' || !moving) foot.liftPostponed = false;
+
       if (gathering) {
         if (foot.mode === 'swing') {
           const remaining = (1 - foot.swing.progress) * foot.swing.duration;
@@ -409,18 +431,23 @@ export class PathLocomotion {
         // Rückstand der Pfote hinter ihrer Mittelstellung, in Bewegungsrichtung gemessen.
         const lag = (this.heading * (p.girdleS - foot.contact.s) + p.center) * direction;
         const scheduled = localPhase >= p.duty && lag > -0.2 * stanceTravel;
-        const strained = lag > 0 && this.#distanceFromGirdle(foot.pair, foot.contact) > STANCE_REACH_M[foot.pair];
+        const reach = STANCE_REACH_M[foot.pair] + this.#reversedReach(foot.contact, 'stance');
+        const strained = lag > 0 && this.#distanceFromGirdle(foot.pair, foot.contact) > reach;
         const overdue = lag > MAX_STANCE_LAG_M[foot.pair] || strained;
-        if (scheduled || overdue) {
+        // Durfte die Pfote zu ihrer Zeit nicht lösen, holt sie es nach, sobald genügend andere
+        // tragen – sonst bliebe sie einen ganzen Takt lang stehen, bis der Lauf überstreckt.
+        const postponed = foot.liftPostponed && lag > -0.2 * stanceTravel;
+        if (scheduled || overdue || postponed) {
           if (this.#mayLift(foot)) {
             const duration = clamp((1 - p.duty) / frequency, 0.045, 0.2);
             const lead = this.#touchdownLead(p, duration, stanceTravel);
             const target = this.reachableContact(foot, p.girdleS, lead, speed * duration);
             foot.beginSwing(this.terrain, target, duration, p.lift, [0, 0, 0], girdle);
-          } else if (overdue) {
+          } else {
+            foot.liftPostponed = true;
             // Die Pfote müsste umgreifen, darf aber nicht, solange zu wenige andere halten:
             // Der Rumpf wartet, statt den Lauf zu überstrecken.
-            this.blocked = true;
+            if (overdue) this.blocked = true;
           }
         }
       } else if (foot.mode === 'swing') {
@@ -492,7 +519,9 @@ export class PathLocomotion {
     if (this.feet.some((foot) => foot.mode !== 'stance')) return;
     let worst = null;
     for (const foot of this.feet) {
-      const neutral = this.neutralContact(foot);
+      // Die Ruhestellung, soweit der Lauf sie erreicht – sonst setzte die Pfote endlos nach.
+      const stand = this.#pairParameters(foot.pair, 0);
+      const neutral = this.reachableContact(foot, stand.girdleS, stand.center);
       const error =
         Math.abs(neutral.s - foot.contact.s) +
         Math.abs(neutral.z - foot.contact.z) +

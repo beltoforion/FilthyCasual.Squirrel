@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sciurus vulgaris – Sprung von Krone zu Krone (3D)</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="styles/sprung3d.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <main class="stage">
+      <canvas id="scene" aria-label="Eichhörnchen springt in 3D von einer Baumkrone zur Spitze eines dürren Asts"></canvas>
+      <div id="fade" class="fade" aria-hidden="true"></div>
+      <p id="tempo-label" class="tempo-label" aria-live="polite"></p>
+
+      <header class="caption">
+        <h1><em>Sciurus vulgaris</em></h1>
+        <p>Sprung von Krone zu Krone · 3D</p>
+      </header>
+
+      <nav class="controls" aria-label="Steuerung">
+        <fieldset class="jump">
+          <legend>Sprung</legend>
+          <button type="button" data-jump="video" aria-pressed="true" title="Zweite Animation: der Sprung aus dem Video">Video</button>
+          <button type="button" data-jump="study" aria-pressed="false" title="Der unveränderte Sprung der Studie">Studie</button>
+        </fieldset>
+        <fieldset class="tempo">
+          <legend>Tempo</legend>
+          <button type="button" data-tempo="video" aria-pressed="true" title="Wie im Video: Echtzeit, dann 50 %, dann 10 %">Video</button>
+          <button type="button" data-tempo="1" aria-pressed="false">1</button>
+          <button type="button" data-tempo="0.5" aria-pressed="false">½</button>
+          <button type="button" data-tempo="0.1" aria-pressed="false">⅒</button>
+        </fieldset>
+        <fieldset class="camera">
+          <legend>Kamera</legend>
+          <button type="button" data-camera="video" aria-pressed="true">Video</button>
+          <button type="button" data-camera="free" aria-pressed="false">Frei</button>
+        </fieldset>
+        <button type="button" id="restart">Von vorn</button>
+      </nav>
+
+      <p class="hint">Ziehen dreht die Kamera um das Tier · Mausrad zoomt</p>
+      <p class="notice" id="notice" hidden></p>
+    </main>
+    <script type="module" src="src/sprung3d/main.js"></script>
+  </body>
+</html>

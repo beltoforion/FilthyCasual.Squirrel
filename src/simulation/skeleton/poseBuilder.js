@@ -172,7 +172,8 @@ export function buildPose({ body, feet, head }) {
         forward: pelvis.forward,
         outward: outwardOf(pelvis),
         planted: foot.planted,
-        abduction: body.trunkHind ?? 0,
+        trunk: body.trunkHind ?? 0,
+        drive: body.drive ?? 0,
       });
     } else {
       limbs[foot.name] = solveForeLimb({

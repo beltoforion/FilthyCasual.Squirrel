@@ -2,7 +2,8 @@
 // und Fell hängen. Achsen jedes Rahmens: x entlang des Knochens, y zum Rücken bzw. zur
 // Vorderkante der Gliedmaße, z zur rechten Körperseite.
 
-import { add, combine, cross, normalize, reject, sub } from '../../core/vec3.js';
+import { smoothstep } from '../../core/math.js';
+import { add, addScaled, combine, cross, dot, normalize, reject, sub } from '../../core/vec3.js';
 import { HEAD_LANDMARK_M } from '../../simulation/skeleton/skeletonDefinition.js';
 import { FRAME } from './bodyShape.js';
 
@@ -71,7 +72,14 @@ export function writeSkeletonFrames(pose, tailFrames, nut, out) {
   ];
   for (const [name, side] of limbs) {
     const limb = pose.limbs[name];
-    const front = cross(sub(limb.knee, limb.hip), pelvis.lateral);
+    // Vorderkante der Keule: Sie steht quer zur Körperseite. Zeigt der Oberschenkel selbst zur
+    // Seite (kopfabwärts am Stamm), verliert diese Richtung ihre Bedeutung; dann gilt die
+    // Seite, die dem angewinkelten Unterschenkel gegenüberliegt.
+    const thigh = normalize(sub(limb.knee, limb.hip));
+    const sagittal = cross(thigh, pelvis.lateral);
+    const sideways = smoothstep(0.2, 0.7, 1 - dot(sagittal, sagittal));
+    const oppositeShank = normalize(reject(sub(limb.knee, limb.ankle), thigh), sagittal);
+    const front = addScaled(sagittal, oppositeShank, sideways);
     writeBone(out, FRAME.hind(side, 0), limb.hip, limb.knee, front);
     writeBone(out, FRAME.hind(side, 1), limb.knee, limb.ankle, cross(sub(limb.ankle, limb.knee), pelvis.lateral));
     writeBone(out, FRAME.hind(side, 2), limb.ankle, limb.ball, limb.normal);

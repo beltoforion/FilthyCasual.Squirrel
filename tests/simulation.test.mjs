@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { deg, rad } from '../src/core/math.js';
 import { SquirrelSimulation } from '../src/simulation/squirrelSimulation.js';
 import { solveTwoBone } from '../src/simulation/skeleton/limbSolver.js';
 import { JOINT_LIMITS_RAD, SEGMENT_LENGTH_M } from '../src/simulation/skeleton/skeletonDefinition.js';
@@ -84,6 +85,70 @@ test('Kopfabwärts am Pfosten sind die Hinterfüße umgedreht', () => {
   for (const foot of simulation.feet.filter((f) => f.pair === 'hind')) {
     assert.equal(foot.contact.toeSign, -1);
     assert.ok(foot.surfacePoint[1] > simulation.pose.pelvis.origin[1], 'Hinterfuß hängt oberhalb des Beckens');
+  }
+});
+
+/** Abstand eines Punkts von der linken Pfostenwand [m] und Winkel am mittleren von drei Punkten [rad]. */
+const offPost = (point) => POST.xLeft - point[0];
+function angleAt(a, joint, b) {
+  const u = [0, 1, 2].map((k) => a[k] - joint[k]);
+  const v = [0, 1, 2].map((k) => b[k] - joint[k]);
+  return Math.acos((u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (Math.hypot(...u) * Math.hypot(...v)));
+}
+/** Winkel des Mittelfußes zur Pfostenwand [rad]: 0 = Sohle liegt an. */
+const heelLift = (limb) => Math.asin((offPost(limb.ankle) - offPost(limb.ball)) / SEGMENT_LENGTH_M.metatarsus);
+const hindLimbs = (sim) => [sim.pose.limbs.hindLeft, sim.pose.limbs.hindRight];
+
+test('Am Pfosten hockt das Tier: Knie vorn an der Flanke, Sohle an der Rinde', () => {
+  const simulation = new SquirrelSimulation();
+  simulation.setPointer([POST.xLeft - 0.03, 0.5]);
+  let climbed = 0;
+  run(simulation, 2.2, (sim) => {
+    if (sim.maneuver || sim.locomotion.surface.trunkHind < 0.99) return;
+    climbed++;
+    const back = offPost(sim.pose.pelvis.origin);
+    for (const limb of hindLimbs(sim)) {
+      assert.ok(!limb.stretched, 'Hinterlauf ist nicht überstreckt');
+      assert.ok(Math.abs(distance(limb.hip, limb.knee) - SEGMENT_LENGTH_M.femur) < 1e-6);
+      assert.ok(Math.abs(distance(limb.knee, limb.ankle) - SEGMENT_LENGTH_M.tibia) < 1e-6);
+      assert.ok(offPost(limb.knee) < back, 'Knie bleibt unter der Rückenlinie');
+      assert.ok(offPost(limb.knee) > 0.01, 'Knie taucht nicht in den Pfosten');
+      // Erst im Abdruck weit hinter der Hüfte richtet sich der Fuß auf.
+      const pushingOff = limb.ball[1] < limb.hip[1] - 0.03;
+      if (limb.planted && !pushingOff) assert.ok(heelLift(limb) < rad(45), 'Fuß steht nicht auf den Zehenspitzen');
+    }
+  });
+  assert.ok(climbed > 100, 'das Tier ist am Pfosten geklettert');
+  assert.equal(simulation.activity, 'stand');
+  for (const limb of hindLimbs(simulation)) {
+    assert.ok(limb.planted);
+    assert.ok(heelLift(limb) < rad(12), 'im Halt liegt die Sohle an');
+    assert.ok(limb.knee[1] > limb.hip[1] + 0.015, 'Knie zeigt kopfwärts');
+    assert.ok(limb.toeTip[1] > limb.ball[1], 'Zehen zeigen nach oben');
+    assert.ok(Math.abs(limb.ball[1] - limb.hip[1]) < 0.03, 'Fuß sitzt auf Höhe der Hüfte');
+    const knee = angleAt(limb.hip, limb.knee, limb.ankle);
+    assert.ok(knee > rad(40) && knee < rad(80), `Knie ist angewinkelt (${Math.round(deg(knee))}°)`);
+  }
+});
+
+test('Kopfabwärts hängen die Hinterläufe gestreckt an umgedrehten Füßen', () => {
+  const simulation = new SquirrelSimulation();
+  simulation.setPointer([POST.xLeft - 0.03, 0.55]);
+  run(simulation, 2.2);
+  simulation.setPointer([POST.xLeft - 0.03, 0.3]);
+  run(simulation, 3.0, (sim) => {
+    for (const limb of hindLimbs(sim)) assert.ok(!limb.stretched, 'Hinterlauf ist nicht überstreckt, auch nicht in der Wende');
+  });
+  assert.equal(simulation.body.heading, -1);
+  assert.equal(simulation.activity, 'stand');
+  for (const limb of hindLimbs(simulation)) {
+    assert.ok(limb.planted);
+    assert.ok(heelLift(limb) < rad(20), 'Sohle liegt an der Rinde');
+    assert.ok(limb.toeTip[1] > limb.ball[1], 'Zehen zeigen nach oben');
+    assert.ok(limb.ball[1] > limb.hip[1] + 0.08, 'Fuß hält weit oberhalb der Hüfte');
+    const knee = angleAt(limb.hip, limb.knee, limb.ankle);
+    assert.ok(knee > rad(100), `Lauf ist gestreckt (${Math.round(deg(knee))}°)`);
+    assert.ok(offPost(limb.knee) < offPost(simulation.pose.pelvis.origin), 'Knie bleibt unter der Rückenlinie');
   }
 });
 

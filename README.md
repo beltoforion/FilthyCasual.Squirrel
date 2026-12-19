@@ -256,7 +256,10 @@ Anatomie und Kennwerte:
 - Schilling, N. & Hackert, R. (2006): Sagittal spine movements of small therian mammals during
   asymmetrical gaits. J. Exp. Biol. 209.
 - Schmidt, A. & Fischer, M. S. (2011): The kinematic consequences of locomotion on sloped arboreal
-  substrates in a generalized (*Rattus*) and a specialized (*Sciurus vulgaris*) rodent. J. Exp. Biol. 214.
+  substrates in a generalized (*Rattus*) and a specialized (*Sciurus vulgaris*) rodent. J. Exp. Biol. 214
+  (Hinterlauf am 60° steilen Ast, aus den Diagrammen abgelesen: Knie etwa 50° beim Aufsetzen und
+  110° im Abdruck, die Ferse setzt nicht auf; aus den Segmentwinkeln errechnet liegt die Hüfte rund
+  7 cm über der Fläche). – https://doi.org/10.1242/jeb.051086
 - Jenkins, F. A. & McClearn, D. (1984): Mechanisms of hind foot reversal in climbing mammals. J. Morphol. 182.
 - Boulinguez-Ambroise, G. et al. (2023), Lee, S. D. et al. (2025), Hunt, N. H. et al. (2021):
   Absprung, Flug und Landung bei Baumhörnchen.
@@ -274,5 +277,12 @@ Timing, Rumpf- und Schwanzhaltung):
 - „Red Squirrel (Sciurus vulgaris)“ (gails_pictures, CC BY 2.0) – Klettern, Wende und Abstieg am Stamm
 - Fotos von hedera.baltica (CC BY-SA 2.0) und HLI-Photography (CC0): gestreckter Sprung, Abstieg
   kopfvoran mit umgedrehten Hinterfüßen, Tragen einer Nuss
+- Haltung der Hinterläufe am Stamm, Profilfotos: „Baden-Baden-Sciurus vulgaris-Eichhoernchen-2015-gje“
+  (Gerd Eichmann, CC BY 4.0), „Sciurus vulgaris (15006148660)“, „(15169795516)“ und „(15192811885)“
+  (Donald Hobern, CC BY 2.0), „Orava (Sciurus vulgaris)“ (kallerna, CC BY-SA 3.0) – Hocke am Stamm:
+  Keule zwischen Rücken und Rinde, Knie kopfwärts, Sohle unter der Keule an der Rinde, Zehen nach oben;
+  „Red Squirrel climbing down a tree“ (Evas-naturfotografie, CC BY-SA 4.0) und „Sciurus vulgaris
+  climbing down tree in Burabay National Park“ (Khankeldi Zhalilkhan, CC BY 4.0) – Abstieg kopfvoran:
+  Hinterläufe nach hinten gestreckt, Füße umgedreht neben dem Schwanzansatz
 
 Die daraus abgeleiteten Annahmen stehen als Kommentare an den jeweiligen Berechnungen.
