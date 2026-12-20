@@ -15,12 +15,13 @@
 // unter den Pfoten wegziehen.
 
 import { loadAssets } from '../src/assets.js';
+import { loadModel } from '../src/render/squirrel/blenderModel.js';
 import { Camera } from '../src/render/camera.js';
 import { SceneRenderer } from '../src/render/sceneRenderer.js';
 import { Chase } from '../src/simulation/behaviour/chase.js';
 import { Forager } from '../src/simulation/behaviour/foraging.js';
 import { NUT_REST_ORIENTATION } from '../src/simulation/nut/nutInteraction.js';
-import { SquirrelSimulation } from '../src/simulation/squirrelSimulation.js';
+import { DESKTOP_GAIT, SECOND_DESKTOP_GAIT, SquirrelSimulation } from '../src/simulation/squirrelSimulation.js';
 import { buildDesktopLayout, deskFromPixels } from '../src/world/desktopTerrain.js';
 import { Terrain } from '../src/world/terrain.js';
 import { createDemoHost } from './demoHost.js';
@@ -50,7 +51,7 @@ async function start() {
   const host = window.desktopHost ?? createDemoHost();
   const stageHolder = document.getElementById('squirrels');
   const terrainCanvas = document.getElementById('terrain');
-  const assets = await loadAssets('../assets/');
+  const [assets, model] = await Promise.all([loadAssets('../assets/'), loadModel('../assets/sciurus.bin')]);
   const view = { manualClock: false, pixelRatio: null };
 
   /** Letzter Stand des Gastgebers und daraus abgeleitete Maße. */
@@ -84,7 +85,7 @@ async function start() {
     // Tier sie ab und nicht umgekehrt.
     stageHolder.append(nutCanvas, canvas);
     const camera = new Camera();
-    const simulation = new SquirrelSimulation(new Terrain(layout));
+    const simulation = new SquirrelSimulation(new Terrain(layout), index ? SECOND_DESKTOP_GAIT : DESKTOP_GAIT);
     const animal = {
       index,
       simulation,
@@ -92,7 +93,7 @@ async function start() {
       camera,
       canvas,
       nutCanvas,
-      renderer: new SceneRenderer(canvas, camera, assets, { transparent: true }),
+      renderer: new SceneRenderer(canvas, camera, { ...assets, model: index ? model.black : model }, { transparent: true }),
       stage: { width: 1, height: 1, left: 0, top: 0 },
       nutSpriteSize: 0,
     };
@@ -117,7 +118,8 @@ async function start() {
 
   /** Zeichenfläche und Kamera eines Tiers auf das aktuelle Maß bringen. */
   function resizeAnimal(animal) {
-    const pixelRatio = view.pixelRatio ?? Math.min(window.devicePixelRatio || 1, 2);
+    // Feine Haare vor der Verkleinerung mit bis zu zwei Abtastungen je Achse zeichnen.
+    const pixelRatio = view.pixelRatio ?? Math.min(2, Math.max(window.devicePixelRatio || 1, 1200 / desk.pixelsPerMeter));
     animal.stage = {
       width: Math.round(STAGE_SIZE_M.width * desk.pixelsPerMeter),
       height: Math.round(STAGE_SIZE_M.height * desk.pixelsPerMeter),
@@ -345,7 +347,10 @@ async function start() {
   /** Ruhe heißt: Alle Tiere stehen, die Schwänze sind ausgeschwungen, keine Nuss fällt. */
   function allStill() {
     return animals.every(
-      ({ simulation }) => simulation.activity === 'stand' && simulation.tail.tipSpeed() < 0.03 && simulation.nut.state !== 'falling',
+      ({ simulation }) => simulation.activity === 'stand' && simulation.tail.tipSpeed() < 0.03 &&
+        // Vor dem ersten Schlag aus dem langsamen Ruhetakt aufwachen.
+        (!simulation.flick || simulation.flick.inSeconds > 2 * IDLE_FRAME_MS / 1000) &&
+        simulation.nut.state !== 'falling',
     );
   }
 

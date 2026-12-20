@@ -23,7 +23,8 @@ out vec4 outColor;
 
 void main() {
   vec3 normal = normalize(vNormal);
-  vec3 toViewer = vec3(0.0, 0.0, -1.0);
+  // Leichte Aufsicht wie in der Schrägprojektion der Kamera.
+  vec3 toViewer = normalize(vec3(0.0, 0.16, -1.0));
   // Weiches Seitenlicht: Das Licht greift etwas um die Form herum.
   float wrap = clamp((dot(normal, uLightDirection) + 0.4) / 1.4, 0.0, 1.0);
   vec3 ambient = mix(uBounceColor, uSkyColor, 0.5 + 0.5 * normal.y);
@@ -37,19 +38,29 @@ void main() {
     // Feuchtes, fast schwarzes Auge: In der oberen Hälfte spiegelt sich matt der helle Raum,
     // das Seitenlicht setzt einen kleinen, harten Glanzpunkt.
     vec3 mirrored = reflect(-toViewer, normal);
-    float sheen = smoothstep(-0.15, 0.85, mirrored.y);
-    color += uSkyColor * 0.016 * sheen;
-    // Licht, das durch die Hornhaut fällt, hellt die Iris auf der lichtabgewandten Seite
-    // braun auf.
-    vec3 away = normalize(vec3(-uLightDirection.xy, uLightDirection.z));
-    color += vec3(0.07, 0.028, 0.009) * pow(max(dot(normal, away), 0.0), 2.5);
-    color += vec3(1.0) * 0.95 * pow(facing, 90.0);
-  } else if (vMaterial == MATERIAL_HORN || vMaterial == MATERIAL_TOOTH) {
-    color += vec3(0.22) * pow(facing, 30.0);
+    float sheen = smoothstep(0.04, 0.49, mirrored.y);
+    // Breiter Himmelsreflex über dem Horizont. Beim Wenden wandert
+    // der schmale Reflex über die Hornhaut und verschwindet am Lid.
+    float sky = smoothstep(0.07, 0.32, mirrored.y) * (1.0 - smoothstep(0.49, 0.83, mirrored.y));
+    float dome = pow(max(0.0, -mirrored.z), 2.0);
+    color += vec3(0.195, 0.238, 0.315) * sky * dome;
+    // Gedämpfter Bodenreflex unter der dunklen Horizontlinie.
+    float ground = smoothstep(0.06, 0.4, -mirrored.y);
+    color += vec3(0.057, 0.069, 0.1) * ground * dome;
+    color += uSkyColor * vec3(0.038, 0.045, 0.068) * sheen;
+    color += uLightColor * (0.028 * pow(facing, 30.0) + 0.84 * pow(facing, 82.0));
+  } else if (vMaterial == MATERIAL_HORN) {
+    color += uLightColor * (0.036 * pow(facing, 14.0) + 0.068 * pow(facing, 48.0));
+  } else if (vMaterial == MATERIAL_TOOTH) {
+    color += vec3(0.15) * pow(facing, 30.0);
   } else if (vMaterial == MATERIAL_NUT) {
     color += vec3(0.18) * pow(facing, 24.0);
   }
 
+  if (vMaterial == 0) {
+    color += 0.030 * sqrt(vColor) * vec3(0.78, 0.87, 1.0);
+    color += smoothstep(0.22, 0.48, vColor.b) * vec3(0.17, 0.145, 0.098);
+  }
   color = pow(color, vec3(1.0 / 2.2));
   color = mix(color, vec3(0.84), uGhost * 0.76);
   outColor = vec4(color, 1.0);

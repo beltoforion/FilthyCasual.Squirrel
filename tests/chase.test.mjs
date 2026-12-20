@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CHASE, Chase } from '../src/simulation/behaviour/chase.js';
 import { Forager } from '../src/simulation/behaviour/foraging.js';
-import { SquirrelSimulation } from '../src/simulation/squirrelSimulation.js';
+import { DESKTOP_GAIT, SECOND_DESKTOP_GAIT, SquirrelSimulation } from '../src/simulation/squirrelSimulation.js';
 import { buildDesktopLayout } from '../src/world/desktopTerrain.js';
 import { Terrain } from '../src/world/terrain.js';
 
@@ -20,8 +20,8 @@ const A = { id: 'A', left: 0.6, right: 1.5, bottom: 0.2, top: 0.9 };
  * @param {object} [options]  forage: mit Eigenleben (Nüsse), sonst nur Jagd
  */
 function pair(windows, { forage = false, random = () => 0.5 } = {}) {
-  const squirrels = [0, 1].map(() => {
-    const simulation = new SquirrelSimulation(new Terrain(buildDesktopLayout(desk(windows))));
+  const squirrels = [DESKTOP_GAIT, SECOND_DESKTOP_GAIT].map(gait => {
+    const simulation = new SquirrelSimulation(new Terrain(buildDesktopLayout(desk(windows))), gait);
     const forager = forage ? new Forager(simulation, { random }) : null;
     return { simulation, forager };
   });
@@ -90,7 +90,7 @@ test('Bei Berührung tauschen die Rollen, und zwar nicht mehrfach hintereinander
   const first = game.chase.it;
   let swaps = 0;
   let previous = first;
-  // Beide starten an derselben Stelle: Die Berührung steht sofort.
+  // Beide starten an derselben Stelle und verteilen sich zunächst um den Zeiger.
   run(game, CHASE.restAfter + 3, [1.6, 0.05], (chase) => {
     if (chase.phase === 'chase' && chase.it !== previous) {
       swaps++;
@@ -100,6 +100,28 @@ test('Bei Berührung tauschen die Rollen, und zwar nicht mehrfach hintereinander
   assert.ok(swaps >= 1, `mindestens ein Rollentausch, waren ${swaps}`);
   // In 3 s Jagd sind bei swapPause = 1,2 s höchstens drei Wechsel möglich.
   assert.ok(swaps <= Math.ceil(3 / CHASE.swapPause), `kein Dauertausch, waren ${swaps}`);
+});
+
+test('Rot und Schwarzbraun bleiben beim Folgen, Fangen und Verschnaufen einzeln sichtbar', () => {
+  const game = pair([], { forage: true });
+  const second = game.squirrels[1].simulation;
+  const start = second.terrain.start;
+  second.placeAt(start.trackId, start.s + 0.9, start.heading);
+  const pointer = [2.45, 0.05];
+  let overlap = 0;
+  for (let frame = 0; frame < 60 * 10; frame++) {
+    game.chase.update(1 / 60, pointer);
+    const centers = game.squirrels.map(({ simulation }) => {
+      simulation.step(1 / 60);
+      const { pelvis, thorax } = simulation.pose;
+      return (pelvis.origin[0] + thorax.origin[0]) / 2;
+    });
+    const gap = Math.abs(centers[0] - centers[1]);
+    overlap = gap < 0.1 ? overlap + 1 : 0;
+    assert.ok(overlap < 15, `Überdeckung bei Bild ${frame}`);
+    if (frame === 120 || frame === 590) assert.ok(gap > 0.25);
+  }
+  assert.equal(game.chase.tags, CHASE.tagsPerRound);
 });
 
 test('Nach genug Wechseln folgt eine Pause, in der beide wieder ihren Nüssen nachgehen', () => {

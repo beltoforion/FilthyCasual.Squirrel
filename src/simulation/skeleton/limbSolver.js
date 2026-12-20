@@ -23,7 +23,7 @@ import {
   scale,
   sub,
 } from '../../core/vec3.js';
-import { JOINT_LIMITS_RAD, SEGMENT_LENGTH_M as L } from './skeletonDefinition.js';
+import { JOINT_LIMITS_RAD, SEGMENT_LENGTH_M } from './skeletonDefinition.js';
 
 /**
  * Zweigliedrige Kette start → mid → end. `pole` gibt an, nach welcher Seite das
@@ -41,8 +41,8 @@ export function solveTwoBone(start, end, lengthA, lengthB, pole) {
   return { mid, stretched: rawDistance > lengthA + lengthB };
 }
 
-const HIND_REACH = L.femur + L.tibia + L.metatarsus;
-const FORE_REACH = L.scapula + L.humerus + L.forearm;
+const HIND_REACH = SEGMENT_LENGTH_M.femur + SEGMENT_LENGTH_M.tibia + SEGMENT_LENGTH_M.metatarsus;
+const FORE_REACH = SEGMENT_LENGTH_M.scapula + SEGMENT_LENGTH_M.humerus + SEGMENT_LENGTH_M.forearm;
 export const LIMB_REACH_M = Object.freeze({ hind: HIND_REACH, fore: FORE_REACH });
 
 /**
@@ -93,7 +93,7 @@ const CLIMB_POSE = Object.freeze({
  * @param {number} p.trunk        0 = Haltung am Boden, 1 = Haltung am Stamm
  * @param {number} [p.drive]      0 = Halt, 1 = zügiges Klettern (die Ferse setzt dann nicht mehr auf)
  */
-export function solveHindLimb({ hip, ball, normal, toeDir, forward, outward, planted, trunk, drive = 0 }) {
+export function solveHindLimb({ hip, ball, normal, toeDir, forward, outward, planted, trunk, drive = 0, sitting = 0, lengths: L = SEGMENT_LENGTH_M }) {
   const groundPole = normalize(combine(forward, 1, outward, 0.35));
 
   // 1. Pantograph-Lösung: Oberschenkel und Mittelfuß parallel.
@@ -123,7 +123,7 @@ export function solveHindLimb({ hip, ball, normal, toeDir, forward, outward, pla
     const lateral = normalize(reject(outward, normal), outward);
     const toeOut = C.toeOut * trunk;
     toes = normalize(combine(toeDir, Math.cos(toeOut), lateral, Math.sin(toeOut)));
-    const extension = distance(hip, ball) / HIND_REACH;
+    const extension = distance(hip, ball) / (L.femur + L.tibia + L.metatarsus);
     // Ein umgedrehter Fuß (Abstieg kopfvoran) hängt an den Krallen: Seine Sohle bleibt an der Rinde.
     const upright = smoothstep(-0.3, 0.3, dot(toeDir, forward));
     const liftExtended = mix(C.heelLiftReversed, C.heelLiftExtended, upright);
@@ -133,6 +133,24 @@ export function solveHindLimb({ hip, ball, normal, toeDir, forward, outward, pla
     footDir = normalize(lerp(footDir, climbFoot, trunk));
     const climbPole = normalize(combine(outward, 1, forward, mix(C.kneeForwardReversed, C.kneeForward, upright)));
     kneePole = normalize(lerp(groundPole, climbPole, trunk));
+  }
+  // Bei stark gefaltetem Hinterlauf wird die Pantograph-Lösung instabil:
+  // Fast deckungsgleiche Hüfte und Ferse lassen das Knie seitlich kippen.
+  // Auf ebenem Boden beim Vorschwingen die Ferse zurücknehmen.
+  const levelGround = trunk === 0 && normal[1] === 1 && dot(toeDir, normal) === 0;
+  if (levelGround) {
+    const lead = dot(sub(ball, hip), toeDir);
+    const extension = 1 - smoothstep(-0.055, 0.028, lead);
+    const lift = rad(4 + 56 * extension) * smoothstep(0.012, 0.038, hip[1] - ball[1]);
+    const level = combine(toeDir, Math.cos(lift), normal, -Math.sin(lift));
+    footDir = normalize(lerp(footDir, level, 1 - smoothstep(0.03, 0.078, lead)));
+    if (footDir[1] > 0) footDir = normalize([footDir[0], 0, footDir[2]]);
+    kneePole = normalize(combine(toeDir, 1, outward, 0.34, normal, -0.5 * extension));
+  }
+  if (sitting > 0) {
+    // Beim Absetzen kommt der Mittelfuß parallel zur Auflagefläche zur Ruhe.
+    footDir = normalize(lerp(footDir, toeDir, sitting));
+    kneePole = normalize(lerp(kneePole, combine(toeDir, 1, outward, 0.66, normal, 0.78), sitting));
   }
   let ankle = addScaled(ball, footDir, -L.metatarsus);
 
@@ -156,6 +174,9 @@ export function solveHindLimb({ hip, ball, normal, toeDir, forward, outward, pla
     stretched = distance(hip, ankle) > thighReach + 1e-4;
   }
   let knee = solveTwoBone(hip, ankle, L.femur, L.tibia, kneePole).mid;
+  // Die Höhenbegrenzung für den Lauf vor dem Einfalten lösen. Sonst
+  // kann die Lösung beim Durchgang über der Ferse die Seite wechseln.
+  if (levelGround) knee = limitKneeHeight(hip, knee, ankle, ball, normal, 1 - smoothstep(0, 0.06, sitting), true);
   if (trunk > 0) knee = limitKneeHeight(hip, knee, ankle, ball, normal, trunk);
 
   // 4. Zehen: aufgesetzt liegen sie flach und halten mit den Krallen, in der Luft
@@ -176,11 +197,11 @@ export function solveHindLimb({ hip, ball, normal, toeDir, forward, outward, pla
  * bleibt fest, deshalb ändern sich die Längen von Ober- und Unterschenkel nicht.
  * @param {number} weight  Anteil, zu dem die Grenzen gelten (Übergang Boden – Stamm)
  */
-function limitKneeHeight(hip, knee, ankle, ball, normal, weight) {
+function limitKneeHeight(hip, knee, ankle, ball, normal, weight, level = false) {
   const C = CLIMB_POSE;
   const heightOf = (point) => dot(sub(point, ball), normal);
-  const lowest = C.kneeClearance;
-  const highest = Math.max(lowest, heightOf(hip) + C.kneeAboveHipMax);
+  const lowest = level ? -0.02 : C.kneeClearance;
+  const highest = Math.max(lowest, heightOf(hip) + (level ? 0.012 : C.kneeAboveHipMax));
   const height = heightOf(knee);
   const wanted = mix(height, clamp(height, lowest, highest), weight);
   if (Math.abs(wanted - height) < 1e-9) return knee;
@@ -209,7 +230,7 @@ function limitKneeHeight(hip, knee, ankle, ball, normal, weight) {
  * @param {boolean} p.planted
  * @param {number} p.abduction    0 = Ellbogen am Körper, 1 = abgespreizt (Klettern)
  */
-export function solveForeLimb({ pivot, wrist, normal, toeDir, forward, dorsal, outward, planted, abduction }) {
+export function solveForeLimb({ pivot, wrist, normal, toeDir, forward, dorsal, outward, planted, abduction, sitting = 0, lengths: L = SEGMENT_LENGTH_M }) {
   // 1. Pantograph-Lösung: Schulterblatt und Unterarm parallel, Oberarm zeigt nach hinten.
   const prior = solveTwoBone(pivot, wrist, L.scapula + L.forearm, L.humerus, forward);
   let scapulaDir = normalize(sub(prior.mid, pivot));
@@ -223,12 +244,22 @@ export function solveForeLimb({ pivot, wrist, normal, toeDir, forward, dorsal, o
     JOINT_LIMITS_RAD.scapulaTilt[1],
   );
   scapulaDir = combine(ventral, Math.cos(tilt), forward, Math.sin(tilt));
-  const shoulder = addScaled(pivot, scapulaDir, L.scapula);
+  // Das Schulterblatt kann am Brustkorb gleiten. Beim weiten Umgreifen
+  // die fehlende Reichweite über die Schulter ausgleichen, damit der
+  // Unterarm seine Länge behält. Modellgrenze: eine halbe Scapulalänge.
+  let shoulder = addScaled(pivot, scapulaDir, L.scapula);
+  const deficit = distance(shoulder, wrist) - (L.humerus + L.forearm - 0.0001);
+  if (deficit > 0) {
+    const shift = scale(normalize(sub(wrist, shoulder)), Math.min(deficit, L.scapula * 0.5));
+    pivot = add(pivot, shift);
+    shoulder = add(shoulder, shift);
+  }
 
   // 3. Oberarm und Unterarm schließen die Kette; der Ellbogen weicht nach hinten aus.
-  const elbowPole = normalize(
+  const elbowPole = normalize(lerp(
     combine(forward, -1, outward, 0.25 + 0.9 * abduction, normal, 0.35 * abduction),
-  );
+    combine(forward, -0.88, dorsal, -0.64, outward, 1.70), sitting,
+  ));
   const arm = solveTwoBone(shoulder, wrist, L.humerus, L.forearm, elbowPole);
   const elbow = arm.mid;
 
@@ -237,6 +268,10 @@ export function solveForeLimb({ pivot, wrist, normal, toeDir, forward, dorsal, o
   let fingerTip;
   if (planted) {
     fingerTip = addScaled(addScaled(wrist, toeDir, handLength), normal, -0.004);
+  } else if (sitting > 0) {
+    // Im Griff steuert die Pfote die Fingerrichtung selbst. In Bodennähe
+    // flacht die Hand zum Aufsetzen wieder ab.
+    fingerTip = add(wrist, combine(toeDir, handLength, normal, -0.004 * (1 - sitting)));
   } else {
     const forearmDir = normalize(sub(wrist, elbow));
     const palmar = normalize(reject(scale(normal, -1), forearmDir), scale(normal, -1));

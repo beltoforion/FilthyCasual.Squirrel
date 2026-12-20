@@ -459,9 +459,11 @@ export class JumpManeuver {
           } else {
             const tucked = bodyPoint(front, 0.034, -0.05, z);
             const reach = smoothstep(0.35, 1, flightProgress);
-            const goal = contactPose(terrain, contact, 'fore').position;
+            const landing = contactPose(terrain, contact, 'fore');
+            const goal = landing.position;
             const target = [0, 1, 2].map((k) => mix(tucked[k], goal[k], reach));
-            foot.setAir(withinReach(scapulaJoint, blendFrom(info, target, 0.06), JUMP.landingArmLength + 0.004), dorsal3, axis3);
+            foot.setAir(withinReach(scapulaJoint, blendFrom(info, target, 0.06), JUMP.landingArmLength + 0.004),
+              dorsal3, axis3, reach > 0.7 ? landing : null);
           }
         }
       }

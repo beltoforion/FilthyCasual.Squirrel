@@ -7,13 +7,14 @@
 // verkürzt, bis er in Gegenrichtung wieder gestreckt ist.
 
 import { mix, mixAngle } from '../../core/math.js';
-import { add, addScaled, combine, cross, lerp, limitLength, sub } from '../../core/vec3.js';
+import { add, addScaled, combine, cross, dot, lerp, limitLength, normalize, sub } from '../../core/vec3.js';
 import { solveForeLimb, solveHindLimb } from './limbSolver.js';
 import {
   BODY_FRACTION,
   GIRDLE_OFFSET_M,
   HEAD_LANDMARK_M,
   NECK_REACH_MAX_M,
+  PAD_HEIGHT_M,
   SEGMENT_LENGTH_M,
   SPINE_SEGMENT_COUNT,
   TAIL_AXIS_STABILISATION,
@@ -83,7 +84,7 @@ const offsetPoint = (f, o, side = 0) =>
 export function buildSpineFrames(body) {
   const { heading, turn } = body;
   const lifter = createLifter(heading, turn);
-  const spine = solveSpine(body.anchorHind, body.anchorFront, body.bend, heading);
+  const spine = solveSpine(body.anchorHind, body.anchorFront, body.bend, heading, body.sitting);
   const fractionOf = (i) => mix(BODY_FRACTION.pelvis, BODY_FRACTION.thorax, i / SPINE_SEGMENT_COUNT);
   const positions = new Array(SPINE_SEGMENT_COUNT + 1);
   if (!turn) {
@@ -110,7 +111,7 @@ export function buildSpineFrames(body) {
   return { spine, frames: spineFrames, lifter };
 }
 
-export function buildPose({ body, feet, head }) {
+export function buildPose({ body, feet, head, landmarks = HEAD_LANDMARK_M, lengths = SEGMENT_LENGTH_M, grasp }) {
   const { heading } = body;
   const { spine, frames: spineFrames, lifter } = buildSpineFrames(body);
   const pelvis = spineFrames[0];
@@ -121,25 +122,36 @@ export function buildPose({ body, feet, head }) {
     body.anchorFront[1] - body.anchorHind[1],
     body.anchorFront[0] - body.anchorHind[0],
   );
-  const tailAxisAngle = mixAngle(spine.pelvisAngle, rumpAngle, TAIL_AXIS_STABILISATION);
+  const tuck = body.sitting ?? 0;
+  const tailAxisAngle = mixAngle(mixAngle(spine.pelvisAngle, rumpAngle, TAIL_AXIS_STABILISATION),
+    heading === 1 ? 0 : Math.PI, tuck);
   const tailFrame = frame(pelvis.origin, direction2(tailAxisAngle), lifter.yawAt(0), lifter);
   const tailBase = {
-    position: offsetPoint(pelvis, GIRDLE_OFFSET_M.tailBase),
+    position: offsetPoint(pelvis, {
+      forward: mix(GIRDLE_OFFSET_M.tailBase.forward, -(lengths.sacrum ?? 0.018) - 0.004, tuck),
+      dorsal: mix(GIRDLE_OFFSET_M.tailBase.dorsal, 0.003, tuck),
+    }),
     caudal: [-tailFrame.forward[0], -tailFrame.forward[1], -tailFrame.forward[2]],
     dorsal: tailFrame.dorsal,
   };
 
   // --- Hals und Kopf --------------------------------------------------------------
-  const neckBase = offsetPoint(thorax, GIRDLE_OFFSET_M.neckBase);
+  const neckBase = offsetPoint(thorax, {
+    forward: mix(GIRDLE_OFFSET_M.neckBase.forward, -0.003, tuck),
+    dorsal: mix(GIRDLE_OFFSET_M.neckBase.dorsal, 0.001, tuck),
+  });
   const headYaw = lifter.yawAt(BODY_FRACTION.head);
   const headFrame = frame([0, 0, 0], direction2(head.angle), headYaw, lifter);
   const neckAngle = mixAngle(spine.thoraxAngle, head.angle, 0.45) + heading * 0.35;
   const neckVector = lifter.direction(direction2(neckAngle), lifter.yawAt(0.86));
-  let occiput = addScaled(neckBase, neckVector, SEGMENT_LENGTH_M.neck);
+  // Beim Nagen liegt der Hals in einer engeren S-Kurve. Der Kopf sinkt
+  // zwischen die Schultern, die Halswirbel behalten ihre Bogenlänge.
+  let occiput = addScaled(neckBase, neckVector, lengths.neck - 0.014 * tuck);
+  occiput = addScaled(occiput, thorax.dorsal, 0.014 * tuck);
   if (head.mouthTarget && head.reach > 0) {
     // Der Kopf wird so geführt, dass die Schneidezähne den Zielpunkt treffen; der Hals
     // kann sich dabei nur begrenzt strecken.
-    const incisors = HEAD_LANDMARK_M.incisors;
+    const incisors = landmarks.incisors;
     const wanted = sub(
       head.mouthTarget,
       combine(headFrame.forward, incisors.forward, headFrame.dorsal, incisors.dorsal),
@@ -151,13 +163,18 @@ export function buildPose({ body, feet, head }) {
   const headPose = {
     ...headFrame,
     neckBase,
-    noseTip: offsetPoint(headFrame, HEAD_LANDMARK_M.noseTip),
-    incisors: offsetPoint(headFrame, HEAD_LANDMARK_M.incisors),
-    jawHinge: offsetPoint(headFrame, HEAD_LANDMARK_M.jawHinge),
+    earBase: landmarks.earBase,
+    noseTip: offsetPoint(headFrame, landmarks.noseTip),
+    incisors: offsetPoint(headFrame, landmarks.incisors),
+    jawHinge: offsetPoint(headFrame, landmarks.jawHinge),
     jawOpen: head.jawOpen ?? 0,
     eyeOpen: head.eyeOpen ?? 1,
     earTwitch: head.earTwitch ?? 0,
   };
+
+  // Die Handziele hängen vom aktuellen Kiefer ab und müssen vor
+  // der inversen Kinematik der Vorderläufe feststehen.
+  if (grasp) grasp(headPose);
 
   // --- Gliedmaßen -----------------------------------------------------------------
   const limbs = {};
@@ -174,6 +191,8 @@ export function buildPose({ body, feet, head }) {
         planted: foot.planted,
         trunk: body.trunkHind ?? 0,
         drive: body.drive ?? 0,
+        sitting: body.sitting,
+        lengths,
       });
     } else {
       limbs[foot.name] = solveForeLimb({
@@ -186,7 +205,26 @@ export function buildPose({ body, feet, head }) {
         outward: outwardOf(thorax),
         planted: foot.planted,
         abduction: body.trunkFront ?? 0,
+        sitting: body.sitting,
+        lengths,
       });
+    }
+    // Nur so weit einrollen, wie die Bodenfreiheit der Finger bzw. Zehen
+    // erlaubt. Beim Abheben und Landen geht die Pfote flach in den Stütz über.
+    const target = foot.mode === 'swing' ? foot.swing.target : foot.mode === 'air' ? foot.landingTarget : null;
+    if (target?.normal[1] === 1 && (foot.mode === 'air' || foot.swing.fromNormal[1] > 0.7)) {
+      const limb = limbs[foot.name];
+      const hind = foot.pair === 'hind';
+      const key = hind ? 'toeTip' : 'fingerTip';
+      const length = hind ? lengths.toes : lengths.palm + lengths.fingers;
+      const n = target.normal;
+      const tangent = foot.mode === 'air' || foot.swing.fromNormal[1] < 1 ? target.toeDirection : foot.toeDirection;
+      const clearance = dot(sub(foot.position, target.position), n);
+      const drop = Math.max(0, clearance) * (body.turn && !hind ? 0.2 : 0.65) + PAD_HEIGHT_M[foot.pair] - 0.002;
+      const direction = normalize(sub(limb[key], foot.position), foot.toeDirection);
+      const flexion = Math.min(Math.asin(Math.min(1, drop / length)),
+        Math.atan2(-dot(direction, n), dot(direction, tangent)));
+      limb[key] = add(foot.position, combine(tangent, length * Math.cos(flexion), n, -length * Math.sin(flexion)));
     }
     limbs[foot.name].planted = foot.planted;
     limbs[foot.name].side = foot.side;
@@ -196,6 +234,7 @@ export function buildPose({ body, feet, head }) {
 
   return {
     heading,
+    sitting: body.sitting ?? 0,
     bend: spine.bend,
     /** Vorwärtsrichtung des Brustkorbs in der Bildebene [rad], vor einer Wende. */
     thoraxAngle: spine.thoraxAngle,

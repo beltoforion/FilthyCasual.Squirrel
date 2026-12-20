@@ -174,11 +174,16 @@ export class Nut {
     return add(this.position, combine(forward, -f, dorsal, -d));
   }
 
+  /** Gemeinsames Ziel für die Nuss und die beiden greifenden Pfoten. */
+  gripCentre(head) {
+    const [f, d] = NUT_PICKUP.gripOffset;
+    return add(head.incisors, combine(head.forward, f * this.scale, head.dorsal, d * this.scale));
+  }
+
   /** Getragene Nuss folgt dem Kopf. */
   follow(head) {
     if (!this.held) return;
-    const [f, d] = NUT_PICKUP.gripOffset;
-    this.position = add(head.incisors, combine(head.forward, f, head.dorsal, d));
+    this.position = this.gripCentre(head);
     this.axis = head.lateral;
     // Beim Fressen dreht das Tier die Nuss zwischen den Pfoten um ihre Längsachse.
     this.up = this.roll

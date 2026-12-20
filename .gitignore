@@ -3,3 +3,7 @@ captures/
 *.log
 .superpowers/
 dist/
+
+blender/__pycache__/
+blender/*.blend[0-9]*
+blender/frames/

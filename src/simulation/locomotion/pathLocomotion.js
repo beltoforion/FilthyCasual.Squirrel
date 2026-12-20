@@ -50,7 +50,8 @@ const STANCE_REACH_M = Object.freeze({ hind: 0.128, fore: 0.098 });
 const REVERSED_REACH_M = Object.freeze({ touchdown: 0.028, stance: 0.02, offTrunk: 0 });
 
 export class PathLocomotion {
-  constructor(terrain, feet) {
+  constructor(terrain, feet, profile = {}) {
+    this.profile = profile;
     this.terrain = terrain;
     this.feet = feet;
     this.trackId = 'ground';
@@ -206,7 +207,7 @@ export class PathLocomotion {
   /** Ruhige Standhaltung an einer beliebigen Stelle, ohne den Zustand zu verändern. */
   previewStand(trackId, sHind, heading) {
     const gait = sampleGait({ trunk: 0, upness: 0 }, 0);
-    const clearHind = { level: POSTURE.level.hipClearance, trunk: POSTURE.trunk.hipClearance };
+    const clearHind = { level: POSTURE.level.hipClearance + (this.profile.hipRaise ?? 0), trunk: POSTURE.trunk.hipClearance };
     const clearFront = { level: POSTURE.level.shoulderClearance, trunk: POSTURE.trunk.shoulderClearance };
     return this.solveBodyAt(sHind, heading, gait.bendMean, clearHind, clearFront, this.terrain.track(trackId));
   }
@@ -221,12 +222,13 @@ export class PathLocomotion {
     // Gewichtsverlagerung: Beim Bremsen senkt sich die Hinterhand und der Rücken rundet
     // sich, beim Antritt streckt sich der Körper flach nach vorn.
     const levelShare = 1 - this.surface.trunk;
-    const brake = clamp(-this.acceleration / 12, 0, 1) * levelShare;
+    const brake = clamp(-this.acceleration / 12, 0, 1) * levelShare *
+      (this.profile.groundBound ? smoothstep(0, 0.6, Math.abs(this.speed)) : 1);
     const push = clamp(this.acceleration / 10, 0, 1) * levelShare;
     const adjust = this.adjust;
 
     const clearHind = {
-      level: POSTURE.level.hipClearance + liftHind - adjust.hindDrop - gait.bodyDrop - 0.014 * brake,
+      level: POSTURE.level.hipClearance + (this.profile.hipRaise ?? 0) + liftHind - adjust.hindDrop - gait.bodyDrop - 0.014 * brake,
       trunk: POSTURE.trunk.hipClearance + 0.3 * liftHind - 0.3 * adjust.hindDrop,
     };
     const clearFront = {
@@ -261,6 +263,12 @@ export class PathLocomotion {
     return body;
   }
 
+  // Beim Sprunglauf trägt die zuerst aufsetzende Vorderpfote etwas länger.
+  #dutyOffset(index, trunk) {
+    if (index < 2) return 0;
+    return (index === 2 ? 1 : -1) * (this.profile.foreDutyOffset ?? 0) * (1 - trunk) * smoothstep(0.75, 1.3, this.speed);
+  }
+
   /** Mittlere Höhenänderung eines Gürtels aus den Phasen seiner beiden Pfoten. */
   #pairLift(pair, gait) {
     const duty = pair === 'hind' ? gait.dutyHind : gait.dutyFore;
@@ -269,7 +277,7 @@ export class PathLocomotion {
     const first = pair === 'hind' ? 0 : 2;
     let lift = 0;
     for (let i = first; i < first + 2; i++) {
-      lift += girdleLift(fract(this.phase - gait.touchdownPhase[i]), duty, dip, swingDuration, gait.flightRise);
+      lift += girdleLift(fract(this.phase - gait.touchdownPhase[i]), duty + this.#dutyOffset(i, this.surface.trunk), dip, swingDuration, gait.flightRise);
     }
     return lift / 2;
   }
@@ -383,6 +391,17 @@ export class PathLocomotion {
   reachableContact(foot, girdleS, along, travel = 0) {
     const limit = TOUCHDOWN_REACH_M[foot.pair] + 0.8 * travel;
     let contact = this.contactAt(foot, girdleS, along);
+    // Auf der Geraden den zulässigen Vorgriff aus dem Restabstand
+    // bestimmen. Prozentweises Kürzen erzeugt Sprünge im Schwungbogen.
+    if (this.profile.groundBound && this.surface.trunk === 0 && !this.body.inCornerZone) {
+      const anchor = this.#girdlePoint(foot.pair);
+      const surface = this.track.surfaceAt(contact.s);
+      if (surface.kind === 'level' && Math.abs(surface.point[0] - anchor[0] - along * this.heading) < 1e-6) {
+        const height = anchor[1] - surface.point[1];
+        const max = Math.sqrt(Math.max(0, limit ** 2 - height ** 2 - contact.z ** 2));
+        return this.contactAt(foot, girdleS, clamp(along, -max, max));
+      }
+    }
     for (let i = 0; i < 7 && this.#distanceFromGirdle(foot.pair, contact) > limit + this.#reversedReach(contact, 'touchdown'); i++) {
       along *= 0.78;
       contact = this.contactAt(foot, girdleS, along);
@@ -399,12 +418,22 @@ export class PathLocomotion {
     // Gangart, sondern setzen dorthin, wo sie im Stand gebraucht werden.
     const stopDistance = command.stopDistance ?? (Math.abs(command.speed) < STANDING_SPEED ? 0 : Infinity);
     const brakingDistance = (this.speed * this.speed) / (2 * GATHER_BRAKING);
-    const gathering =
-      moving && direction > 0 && this.surface.trunk < 0.35 && stopDistance < brakingDistance * 1.15 + 0.03;
+    const gatherDistance = brakingDistance * 1.15 + 0.03;
+    const gathering = moving && direction > 0 && this.surface.trunk < 0.35 && stopDistance < gatherDistance;
     this.blocked = false;
     for (let i = 0; i < this.feet.length; i++) {
       const foot = this.feet[i];
       const p = this.#pairParameters(foot.pair);
+      p.duty += this.#dutyOffset(i, p.trunk);
+      const bounding = this.profile.groundBound && this.speed > 0.75 && p.trunk === 0 && !this.body.inCornerZone;
+      // Das Schulterblatt liegt hinter T1. Bei vollem Vorgriff braucht der
+      // Unterarm noch Spielraum zum Abfangen der Last.
+      // Die Hinterpfote bleibt beim Abdruck hinter der Hüfte zurück.
+      const boundAmount = bounding ? smoothstep(0.75, 1.65, this.speed) : 0;
+      if (bounding) p.center -= this.profile.retraction[foot.pair] * boundAmount;
+      if (this.profile.groundBound && foot.pair === 'hind' && !p.trunk) {
+        p.lift *= 0.53 + 0.47 * smoothstep(0.5, 1.65, this.speed);
+      }
       const girdle = this.#girdlePoint(foot.pair);
       const frequency = Math.max(this.stepFrequency, MIN_STEP_FREQUENCY_HZ);
       const stanceTravel = p.duty * p.strideLength * smoothstep(0, 0.12, speed);
@@ -424,7 +453,10 @@ export class PathLocomotion {
       if (gathering) {
         if (foot.mode === 'swing') {
           const remaining = (1 - foot.swing.progress) * foot.swing.duration;
-          const lead = this.#gatherLead(foot.pair, stopDistance, remaining);
+          // Den Zielpunkt beim Übergang zum Bremsen stetig vorverlegen.
+          const gatherLead = this.#gatherLead(foot.pair, stopDistance, remaining);
+          const lead = bounding && foot.pair === 'hind' ? mix(this.#touchdownLead(p, remaining, stanceTravel), gatherLead,
+            smoothstep(0, 0.1, gatherDistance - stopDistance)) : gatherLead;
           foot.retarget(this.terrain, this.reachableContact(foot, p.girdleS, lead, speed * remaining));
         }
       } else if (foot.mode === 'stance' && moving) {
@@ -439,10 +471,13 @@ export class PathLocomotion {
         const postponed = foot.liftPostponed && lag > -0.2 * stanceTravel;
         if (scheduled || overdue || postponed) {
           if (this.#mayLift(foot)) {
-            const duration = clamp((1 - p.duty) / frequency, 0.045, 0.2);
+            // Den nächsten Aufsatztermin aus der aktuellen Phase ermitteln.
+            // Ein vorzeitiges Lösen verschiebt sonst den gesamten Folgeschritt.
+            const duration = clamp((1 - (bounding ? localPhase : p.duty)) / frequency, 0.045, 0.2);
             const lead = this.#touchdownLead(p, duration, stanceTravel);
             const target = this.reachableContact(foot, p.girdleS, lead, speed * duration);
-            foot.beginSwing(this.terrain, target, duration, p.lift, [0, 0, 0], girdle);
+            const back = foot.pair === 'hind' ? (this.profile.hindSwingBack ?? 0) * boundAmount : 0;
+            foot.beginSwing(this.terrain, target, duration, p.lift, [-this.heading * back, 0, 0], girdle);
           } else {
             foot.liftPostponed = true;
             // Die Pfote müsste umgreifen, darf aber nicht, solange zu wenige andere halten:
@@ -458,6 +493,12 @@ export class PathLocomotion {
           : this.#touchdownLead(p, remaining, stanceTravel);
         foot.retarget(this.terrain, this.reachableContact(foot, p.girdleS, along, speed * remaining));
       }
+      if (bounding && foot.mode === 'swing' && !gathering) {
+        const swing = foot.swing;
+        const remaining = (1 - localPhase) / frequency;
+        const desired = (remaining + dt) / (1 - swing.progress);
+        swing.duration = clamp(desired, swing.duration * 0.96, Math.min(0.2, swing.duration * 1.04));
+      }
       foot.advance(this.terrain, dt, girdle, this.girdleVelocity?.[foot.pair]);
     }
 
@@ -470,7 +511,8 @@ export class PathLocomotion {
   #gatherLead(pair, stopDistance, remaining) {
     const speed = Math.abs(this.speed);
     const travel = Math.max(0, speed + 0.5 * Math.min(this.acceleration, 0) * remaining) * remaining;
-    return Math.min(stopDistance, GATHER_REACH_M[pair] + travel) + this.#pairParameters(pair, 0).center;
+    const reach = pair === 'fore' ? (this.profile.foreBrakingReach ?? GATHER_REACH_M.fore) : GATHER_REACH_M.hind;
+    return Math.min(stopDistance, reach + travel) + this.#pairParameters(pair, 0).center;
   }
 
   /** Paarweises Nachsetzen während des Bremsens: erst die Vorderpfoten voraus, dann die Hinterpfoten darunter. */

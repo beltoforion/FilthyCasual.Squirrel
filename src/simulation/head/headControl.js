@@ -88,7 +88,7 @@ export class HeadControl {
       target = mixAngle(target, level - c.heading * rad(46), smoothstep(0, 1, c.reach));
     }
     if (c.sitting > 0) {
-      // Fressen im Sitzen: Der Brustkorb steht steil, der Kopf bleibt nahezu waagrecht.
+      // Fressen im Sitzen: Die Nase folgt den Pfoten zur Nuss.
       target = mixAngle(target, level + c.heading * c.sitPitch, smoothstep(0, 1, c.sitting));
     }
     // Gelenkgrenze des Halses gegenüber dem Brustkorb einhalten.

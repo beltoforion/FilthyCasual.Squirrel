@@ -8,6 +8,8 @@ layout(location = 3) in vec2 aFrameMaterial; // x: Rahmenindex, y: Material
 
 uniform sampler2D uFrames; // je Zeile eine 4×4-Matrix Rahmen → Welt
 uniform mat4 uProjection;
+uniform float uEyeOpen;
+uniform float uEyeCenter;
 
 out vec3 vWorld;
 out vec3 vNormal;
@@ -25,7 +27,12 @@ mat4 frameMatrix(float index) {
 
 void main() {
   mat4 frame = frameMatrix(aFrameMaterial.x);
-  vec4 world = frame * vec4(aPosition, 1.0);
+  vec3 position = aPosition;
+  if (aFrameMaterial.y == 1.0) {
+    // Die Lidspalte schließt sich zur Augenmitte hin.
+    position.y = mix(uEyeCenter, position.y, uEyeOpen);
+  }
+  vec4 world = frame * vec4(position, 1.0);
   vWorld = world.xyz;
   vNormal = mat3(frame) * aNormal;
   vColor = aColor;

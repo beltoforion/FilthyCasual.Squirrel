@@ -10,8 +10,8 @@
 // Abschnittslänge, Biegegrenze und Kontakte mit dem Raum werden danach als harte
 // Bedingungen durchgesetzt.
 
-import { clamp, mix } from '../../core/math.js';
-import { addScaled, combine, dot, length, lerp, normalize, reject, scale, sub } from '../../core/vec3.js';
+import { clamp, mix, rad, smoothstep } from '../../core/math.js';
+import { add, addScaled, combine, cross, dot, length, lerp, normalize, reject, scale, sub } from '../../core/vec3.js';
 import { SEGMENT_LENGTH_M } from '../skeleton/skeletonDefinition.js';
 import { TAIL_SEGMENT_COUNT } from './tailPostures.js';
 
@@ -39,11 +39,11 @@ export const TAIL_PHYSICS = Object.freeze({
   maxSubstep: 1 / 240,
 });
 
-const SEGMENT_LENGTH = SEGMENT_LENGTH_M.tail / TAIL_SEGMENT_COUNT;
-
 export class TailPhysics {
-  /** @param {Array<{min:number[], max:number[]}>} obstacles  Quader des Raums */
-  constructor(obstacles) {
+  /** @param {Array<{min:number[], max:number[]}>} obstacles  Quader des Raums
+   *  @param {number} tailLength  Länge der gestreckten Wirbelkette in Metern */
+  constructor(obstacles, tailLength = SEGMENT_LENGTH_M.tail) {
+    this.segmentLength = tailLength / TAIL_SEGMENT_COUNT;
     this.obstacles = obstacles;
     this.nodes = [];
     this.velocities = [];
@@ -60,7 +60,7 @@ export class TailPhysics {
     let normal = base.dorsal;
     for (let i = 0; i < TAIL_SEGMENT_COUNT; i++) {
       const direction = combine(tangent, Math.cos(jointTargets[i]), normal, Math.sin(jointTargets[i]));
-      this.nodes.push(addScaled(this.nodes[i], direction, SEGMENT_LENGTH));
+      this.nodes.push(addScaled(this.nodes[i], direction, this.segmentLength));
       this.velocities.push([0, 0, 0]);
       normal = normalize(reject(normal, direction), normal);
       tangent = direction;
@@ -72,8 +72,9 @@ export class TailPhysics {
    * @param {number} dt  Zeitschritt [s]
    * @param {{position:number[], caudal:number[], dorsal:number[]}} base  Schwanzansatz am Becken
    * @param {number[]} jointTargets  Sollwinkel je Gelenk [rad], positiv zum Rücken
+   * @param {number} sweep  Seitenausschlag in Grad, positiv zur linken Flanke
    */
-  step(dt, base, jointTargets) {
+  step(dt, base, jointTargets, sweep = 0) {
     if (!this.base) this.reset(base, jointTargets);
     const P = TAIL_PHYSICS;
     const substeps = Math.max(1, Math.ceil(dt / P.maxSubstep));
@@ -87,11 +88,16 @@ export class TailPhysics {
       const basePosition = lerp(previousBase.position, base.position, blend);
       let tangent = normalize(lerp(previousBase.caudal, base.caudal, blend), base.caudal);
       let normal = normalize(reject(lerp(previousBase.dorsal, base.dorsal, blend), tangent), base.dorsal);
+      // Im mitbewegten System integrieren. Sonst wird die Beschleunigung des
+      // Beckens an jedem Gelenk erneut als Auslenkung der Feder eingekoppelt.
+      let oldParentVelocity = this.velocities[0];
+      let oldParent = this.nodes[0];
       this.velocities[0] = scale(sub(basePosition, this.nodes[0]), 1 / h);
       this.nodes[0] = basePosition;
       // Sollhaltung, vom Becken aus aufgebaut: Richtung jedes Abschnitts im Raum.
       let poseTangent = tangent;
       let poseNormal = normal;
+      const lateral = cross(tangent, normal);
 
       for (let i = 1; i <= TAIL_SEGMENT_COUNT; i++) {
         const q = i / TAIL_SEGMENT_COUNT;
@@ -105,27 +111,33 @@ export class TailPhysics {
         const poseDirection = combine(poseTangent, cosTarget, poseNormal, sinTarget);
         poseNormal = combine(poseTangent, -sinTarget, poseNormal, cosTarget);
         poseTangent = poseDirection;
+        const yaw = rad(sweep) * smoothstep(0, 0.58, q);
+        const aimed = sweep ? combine(poseDirection, Math.cos(yaw), lateral, Math.sin(yaw)) : poseDirection;
         const memory = mix(P.shapeMemoryBase, P.shapeMemoryTip, q);
         const target = addScaled(
           parent,
-          normalize(lerp(relativeDirection, poseDirection, memory), relativeDirection),
-          SEGMENT_LENGTH,
+          normalize(lerp(relativeDirection, aimed, memory), relativeDirection),
+          this.segmentLength,
         );
 
         // Feder zur Sollage, Dämpfung relativ zum Vorgänger, Luftwiderstand, Schwerkraft.
         const position = this.nodes[i];
-        let velocity = this.velocities[i];
+        const relative = sub(position, oldParent);
+        const previous = this.velocities[i];
+        let velocity = sub(previous, oldParentVelocity);
         const acceleration = combine(
-          sub(target, position),
+          sub(sub(target, parent), relative),
           frequency * frequency,
-          sub(velocity, this.velocities[i - 1]),
-          -2 * damping * frequency,
           velocity,
+          -2 * damping * frequency,
+          previous,
           -P.airDrag,
         );
         acceleration[1] -= P.gravity * P.gravityShare;
         velocity = addScaled(velocity, acceleration, h);
-        let next = addScaled(position, velocity, h);
+        let next = addScaled(add(parent, relative), velocity, h);
+        oldParentVelocity = previous;
+        oldParent = position;
 
         // Kontakte: Der Knoten wird aus Boden und Quadern geschoben …
         next = this.#resolveContacts(next);
@@ -137,7 +149,8 @@ export class TailPhysics {
           const side = normalize(reject(direction, tangent), normal);
           direction = combine(tangent, cosLimit, side, sinLimit);
         }
-        next = addScaled(parent, direction, SEGMENT_LENGTH);
+        direction = this.#floorClearance(parent, direction, tangent, i);
+        next = addScaled(parent, direction, this.segmentLength);
 
         this.velocities[i] = scale(sub(next, position), 1 / h);
         this.nodes[i] = next;
@@ -147,6 +160,37 @@ export class TailPhysics {
     }
     this.base = { position: base.position.slice(), caudal: base.caudal.slice(), dorsal: base.dorsal.slice() };
     this.#updateFrames(base);
+  }
+
+  // Schon vor dem ersten Bodenkontakt Platz für den Bogen lassen. Ein
+  // senkrecht fallender Abschnitt kann erst nach vier Gelenken waagrecht sein.
+  #floorClearance(parent, direction, tangent, index) {
+    const bend = TAIL_PHYSICS.maxBendPerJoint;
+    const height = (parent[1] - TAIL_PHYSICS.contactRadius) / this.segmentLength;
+    if (direction[1] >= 0 || height > 4) return direction;
+    const descent = Math.asin(clamp(-direction[1], 0, 1));
+    const drop = angle => {
+      let total = 0;
+      for (let j = index; angle > 0 && j <= TAIL_SEGMENT_COUNT; j++, angle -= bend) total += Math.sin(angle);
+      return total;
+    };
+    if (drop(descent) <= height) return direction;
+    let low = 0, high = descent;
+    for (let n = 0; n < 24; n++) {
+      const mid = (low + high) / 2;
+      if (drop(mid) <= height) low = mid;
+      else high = mid;
+    }
+    // Bei einer seitlichen Bewegung muss auch der Azimut im Biegekegel bleiben.
+    const flat = normalize([tangent[0], 0, tangent[2]]);
+    const heading = normalize([direction[0], 0, direction[2]], flat);
+    const y = -Math.sin(low);
+    const span = Math.cos(low);
+    const limit = (Math.cos(bend) - y * tangent[1]) / Math.max(1e-9, span * dot(flat, tangent));
+    if (dot(flat, heading) >= limit) return [heading[0] * span, y, heading[2] * span];
+    const turn = Math.acos(clamp(limit, -1, 1)) * Math.sign(flat[0] * heading[2] - flat[2] * heading[0]);
+    return [span * (flat[0]*Math.cos(turn) - flat[2]*Math.sin(turn)), y,
+      span * (flat[2]*Math.cos(turn) + flat[0]*Math.sin(turn))];
   }
 
   /** Punkt aus Boden und Hindernissen schieben; gibt denselben Punkt zurück, wenn er frei liegt. */

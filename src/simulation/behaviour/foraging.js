@@ -49,7 +49,8 @@ export class Forager {
   reset() {
     this.still = 0;
     this.lastPointer = null;
-    this.nextNutIn = FORAGING.firstNutAfter;
+    // Nach einer Jagdrunde startet das zweite Tier seine Suche zeitversetzt.
+    this.nextNutIn = FORAGING.firstNutAfter + 1.65 * this.simulation.individual;
     this.perch = null;
     this.waited = 0;
     this.simulation.nut.vanish();

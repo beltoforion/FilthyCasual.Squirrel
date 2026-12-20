@@ -59,8 +59,13 @@ Browser mit WebGL2.
 
 ## Auf dem Schreibtisch
 
-Dasselbe Tier läuft auch über den Schreibtisch: auf dem unteren Bildschirmrand, an den
-Bildschirmrändern hinauf und über die Fenster. Es will immer zum Mauszeiger und sucht sich den
+Die Desktop-App lädt das [neue Blender-Modell](blender/README.md) aus `assets/sciurus.bin`.
+Im [Animationsvergleich](blender/Vergleich.mp4) läuft die frühere Fassung links, die neue rechts.
+Der [Vergleich der Schwanzbewegung](blender/Balance.mp4) zeigt die Ausgleichsbewegung beim Bremsen, Wenden und Klettern.
+Die Web-Studie behält ihre bisherige Geometrie.
+
+Das Tier läuft am unteren Bildschirmrand entlang, klettert an den Seiten hinauf und bewegt
+sich über die Fenster. Es will immer zum Mauszeiger und sucht sich den
 Weg selbst – es springt an eine Fensterkante, klettert sie hoch, läuft über die Oberkante und
 springt zum nächsten Fenster. Liegt der Zeiger mitten in einem Fenster, setzt es sich an die
 nächstgelegene erreichbare Kante und schaut hin.
@@ -71,15 +76,15 @@ einen ruhigen Platz – bevorzugt auf ein Fenster –, setzt sich auf, hält sie
 und nagt sie in rund zehn Sekunden auf. Sobald du die Maus bewegst, steht es auf und kommt zu
 dir; eine angefressene Nuss behält es dabei im Maul.
 
-Über das Leistensymbol lässt sich ein zweites Tier dazuholen. Zu zweit jagen sie sich, sobald
-die Maus ruht: Eines ist Jäger, das andere flieht – es läuft nicht stur davon, sondern einen
-Zufluchtsort an, verschnauft dort kurz und sucht sich den nächsten; dabei weicht es auch nach
-oben auf die Fenster aus. Bei Berührung tauschen sie die Rollen, nach drei Wechseln machen sie
-Pause und gehen wieder ihren eigenen Nüssen nach. Jede Mausbewegung bricht die Jagd ab, dann
-kommen beide zu dir.
+Über das Leistensymbol lässt sich ein [schwarzbraunes Eichhörnchen mit weißem Bauch](blender/Duo.mp4)
+dazuholen. Beide schauen zum Zeiger und suchen getrennte Haltepunkte in seiner Nähe.
+Im Stand zucken ihre Schwänze gelegentlich. Die beiden Tiere blinzeln und bewegen die
+Ohren zu unterschiedlichen Zeiten.
 
-Die Atempause am Zufluchtsort ist nötig: Jäger und Beute laufen gleich schnell, ein stures
-Davonlaufen hielte den Abstand für immer gleich und es gäbe nie eine Berührung.
+Ruht die Maus, jagen sie sich. Das fliehende Tier sucht einen Zufluchtsort am Boden oder auf
+einem Fenster und verschnauft dort. Beim Fangen wechseln die Rollen. Der neue Jäger lässt
+dem anderen einen kurzen Vorsprung. Nach drei Wechseln machen beide Pause und suchen
+zeitversetzt nach Nüssen. Bewegst du die Maus, kommen beide wieder zu dir.
 
 ```sh
 npm install                 # einmalig: lädt Electron (rund 250 MB)
@@ -211,6 +216,7 @@ Die Simulation kennt weder Bildschirm noch Renderer. Sie erhält nur das Bewegun
 | Sprung | `simulation/locomotion/jumpManeuver.js` | `JUMP` |
 | Wende | `simulation/locomotion/turnManeuver.js` | `TURN` |
 | Schwanzdämpfung, Biegegrenze, Schwerkraftanteil | `simulation/tail/tailPhysics.js` | `TAIL_PHYSICS` |
+| Ausgleichsbewegung der Desktop-Tiere | `simulation/tail/tailBalance.js` | `TailBalance.update` |
 | Schwanzhaltungen | `simulation/tail/tailPostures.js` | `POSTURE_ANGLE_DEG` |
 | Kopfhaltung, Kiefer | `simulation/head/headControl.js` | `HEAD_CONTROL` |
 | Nussaufnahme | `simulation/nut/nutInteraction.js` | `NUT_PICKUP` |

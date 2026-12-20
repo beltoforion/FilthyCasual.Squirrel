@@ -12,8 +12,12 @@ export const CHASE = Object.freeze({
   restAfter: 2.5,
   /** Verschiebung des Zeigers, ab der er als bewegt gilt. */
   pointerSlack: 0.012,
-  /** So nah gilt als Berührung: etwa eine Rumpflänge. */
-  tagDistance: 0.14,
+  /** Abstand der Rumpfmitten beim Fangen, auch wenn sie einander entgegenlaufen. */
+  tagDistance: 0.18,
+  /** Platz für zwei nebeneinander wartende Tiere entlang derselben Bahn. */
+  followSpacing: 0.33,
+  /** Nach dem Wechsel lässt der neue Jäger dem anderen Zeit zum Wenden. */
+  headStart: 0.46,
   /**
    * Nach einem Rollentausch so lange keine weitere Berührung. Ohne diese Sperre tauschen
    * die beiden im Stand jedes Bild aufs Neue, weil sie sich noch berühren.
@@ -25,11 +29,7 @@ export const CHASE = Object.freeze({
   roundPause: Object.freeze([12, 30]),
   /** So nah am Zufluchtsort gilt er als erreicht. */
   refugeReached: 0.22,
-  /**
-   * Am Zufluchtsort verschnauft der Flüchtende so lange und sieht sich um. Ohne diese
-   * Pause liefen beide gleich schnell in dieselbe Richtung und der Abstand bliebe für
-   * immer gleich – es gäbe nie eine Berührung.
-   */
+  /** Am Zufluchtsort kann auch das langsamere Tier aufholen. */
   breather: 0.9,
   /** Abstand des Zufluchtsorts von den Enden seiner Fläche, damit das Tier ganz darauf steht. */
   refugeInset: 0.25,
@@ -65,6 +65,7 @@ export class Chase {
     this.phase = 'follow';
     /** Welches Tier gerade jagt (0 oder 1). */
     this.it = 0;
+    this.order = null;
     this.#newRound();
     this.pauseLeft = 0;
   }
@@ -96,6 +97,11 @@ export class Chase {
     return [origin[0], origin[1]];
   }
 
+  #bodyCenter(index) {
+    const { pelvis, thorax } = this.squirrels[index].simulation.pose;
+    return [0, 1].map(i => (pelvis.origin[i] + thorax.origin[i]) / 2);
+  }
+
   /**
    * @param {number} dt
    * @param {number[]|null} pointer  Mauszeiger im Maß des Geländes [m]
@@ -114,6 +120,7 @@ export class Chase {
       // Der Zeiger führt: beide kommen. Die nächste Ruhe beginnt wieder mit einer Jagd.
       if (this.phase !== 'follow') {
         this.phase = 'follow';
+        this.order = null;
         this.#newRound();
         this.pauseLeft = 0;
       }
@@ -135,9 +142,27 @@ export class Chase {
 
   /** Beide Tiere ihrem eigenen Kopf überlassen: zum Zeiger laufen oder Nüsse suchen. */
   #delegate(dt, pointer) {
-    for (const { simulation, forager } of this.squirrels) {
+    // Beide beobachten denselben Zeiger. Die Zielorte liegen auf der Bahn
+    // auseinander, auch an der Bildschirmwand oder um eine Fensterecke.
+    const first = this.squirrels[0].simulation;
+    // Nach dem letzten Treffen bleiben sie zum Verschnaufen in der Nähe,
+    // statt gemeinsam zum alten Zeiger zurückzuspringen.
+    const resting = this.phase === 'pause' && this.restSpot && first.terrain.track(this.restSpot.trackId);
+    const hold = resting ? this.restSpot : pointer && first.terrain.resolveHold(pointer, first.locomotion.trackId);
+    const track = hold && first.terrain.track(hold.trackId);
+    if (track && this.order?.trackId !== track.id) {
+      const positions = this.squirrels.map(({ simulation }) => track.closestS(simulation.pose.pelvis.origin).s);
+      this.order = { trackId: track.id, leading: positions[0] > positions[1] ? 0 : 1 };
+    }
+    for (const [index, { simulation, forager }] of this.squirrels.entries()) {
       if (forager) forager.update(dt, pointer);
-      else if (pointer) simulation.setPointer(pointer);
+      if (!track || (forager && forager.mode !== 'follow' && forager.mode !== 'idle')) continue;
+      const [min, max] = track.limits.front;
+      const spacing = Math.min(CHASE.followSpacing, max - min);
+      const low = Math.max(min, Math.min(max - spacing, hold.s - spacing / 2));
+      const s = index === this.order.leading ? low + spacing : low;
+      simulation.gaze = pointer;
+      simulation.setPointer(track.surfaceAt(s).point);
     }
   }
 
@@ -157,11 +182,12 @@ export class Chase {
     }
 
     hunter.gaze = preyAt;
-    hunter.setPointer(preyAt);
+    if (this.sinceSwap < C.headStart) hunter.setPointer(hunterAt);
+    else hunter.setPointer(preyAt);
     prey.gaze = hunterAt;
     this.#flee(dt, prey, preyAt, hunterAt);
 
-    if (distance(hunterAt, preyAt) < C.tagDistance && this.sinceSwap >= C.swapPause) {
+    if (this.sinceSwap >= C.swapPause && distance(this.#bodyCenter(0), this.#bodyCenter(1)) < C.tagDistance) {
       this.it = 1 - this.it;
       this.sinceSwap = 0;
       this.tags++;
@@ -171,15 +197,13 @@ export class Chase {
     if (this.tags >= C.tagsPerRound || this.roundTime > C.giveUpAfter) {
       const [low, high] = C.roundPause;
       this.pauseLeft = low + (high - low) * this.random();
+      this.order = null;
+      this.restSpot = hunter.terrain.resolveHold(hunterAt, hunter.locomotion.trackId);
       this.phase = 'pause';
     }
   }
 
-  /**
-   * Der Flüchtende läuft nicht einfach vom Jäger weg – bei gleicher Geschwindigkeit bliebe
-   * der Abstand dann ewig gleich. Er läuft stattdessen einen Zufluchtsort an, verschnauft
-   * dort kurz und sucht sich den nächsten. In dieser Atempause holt der Jäger auf.
-   */
+  /** Der Flüchtende läuft zum nächsten Zufluchtsort und verschnauft dort. */
   #flee(dt, prey, preyAt, hunterAt) {
     const C = CHASE;
     if (this.refuge && distance(preyAt, this.refuge) < C.refugeReached) {

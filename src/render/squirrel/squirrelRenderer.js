@@ -1,5 +1,6 @@
 // Zeichnet Eichhörnchen und Nuss: Hautnetz und Fellsträhnen folgen den Skelettrahmen.
 
+import { DESKTOP_HEAD_M, HEAD_LANDMARK_M } from '../../simulation/skeleton/skeletonDefinition.js';
 import { createMatrixTexture, createProgram, createVertexArray, updateMatrixTexture } from '../gl.js';
 import { FRAME, createBodyLofts } from './bodyShape.js';
 import { createCoat, createSkinColors } from './coat.js';
@@ -21,12 +22,13 @@ export class SquirrelRenderer {
     this.skinProgram = createProgram(gl, assets.shaders['skin.vert'], assets.shaders['skin.frag'], 'skin');
     this.furProgram = createProgram(gl, assets.shaders['fur.vert'], assets.shaders['fur.frag'], 'fur');
 
-    const geometry = buildSquirrelGeometry(
+    const geometry = assets.model ?? buildSquirrelGeometry(
       createBodyLofts(),
       assets.fur,
       createCoat(assets.palette.coat),
       createSkinColors(assets.palette),
     );
+    this.eyeCenter = (assets.model ? DESKTOP_HEAD_M : HEAD_LANDMARK_M).eye.dorsal;
     this.indexCount = geometry.mesh.indices.length;
     this.skin = createVertexArray(
       gl,
@@ -118,6 +120,8 @@ export class SquirrelRenderer {
     let { program, uniforms } = this.skinProgram;
     gl.useProgram(program);
     gl.uniformMatrix4fv(uniforms.uProjection, false, camera.matrix);
+    gl.uniform1f(uniforms.uEyeCenter, this.eyeCenter);
+    gl.uniform1f(uniforms.uEyeOpen, state.pose.head.eyeOpen ?? 1);
     gl.uniform1i(uniforms.uFrames, 0);
     gl.uniform1f(uniforms.uGhost, ghost);
     this.#setLight(uniforms, light);
@@ -135,6 +139,7 @@ export class SquirrelRenderer {
     gl.uniform1f(uniforms.uMinWidthPx, MIN_STRAND_WIDTH_PX);
     gl.uniform1f(uniforms.uGhost, ghost);
     gl.uniform1f(uniforms.uOver, over ? 1 : 0);
+    gl.uniform1f(uniforms.uSitting, over ? state.pose.sitting ?? 0 : 0);
     this.#setLight(uniforms, light);
     gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     // Auf durchsichtigem Grund muss auch der Deckungsgrad des Bildes stimmen: Die Strähne

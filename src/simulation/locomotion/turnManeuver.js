@@ -12,6 +12,7 @@
 // oberhalb des Beckens.
 
 import { clamp, smootherstep } from '../../core/math.js';
+import { normalize } from '../../core/vec3.js';
 import { buildSpineFrames } from '../skeleton/poseBuilder.js';
 import { BODY_FRACTION, SPINE_SEGMENT_COUNT } from '../skeleton/skeletonDefinition.js';
 import { solveSpine } from '../skeleton/spineSolver.js';
@@ -250,12 +251,17 @@ export class TurnManeuver {
               (k) =>
                 thorax.origin[k] +
                 thorax.forward[k] * 0.012 -
-                thorax.dorsal[k] * 0.05 +
+                thorax.dorsal[k] * 0.031 +
                 thorax.lateral[k] * foot.side * 0.02,
             );
             const from = this.rearFrom.get(foot);
             const position = [0, 1, 2].map((k) => from[k] + (tucked[k] - from[k]) * blend);
-            foot.setAir(position, thorax.dorsal, thorax.forward);
+            // Die Vorderpfoten folgen dem Brustkorb durch die Drehung.
+            // Die Abhebehöhe über der Standfläche begrenzt die Fingerbeugung.
+            const forward = normalize([thorax.forward[0], 0, thorax.forward[2]]);
+            foot.setAir(position, thorax.dorsal, thorax.forward, {
+              position: from, normal: [0, 1, 0], toeDirection: forward,
+            });
           }
         }
       }

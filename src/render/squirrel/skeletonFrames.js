@@ -19,6 +19,60 @@ function writeBone(out, index, from, to, reference) {
   write(out, index, from, x, y);
 }
 
+// Je Wirbel: Hautgrenzen im Blender-Profil, Rücken- und Bauchpunkte
+// relativ zum Becken [mm] und Breitenfaktor in der Sitzhaltung.
+const SEATED_BODY = [
+  [8, -42, -4, 0, 27, -42, 1.05],
+  [8, -44, -3, 10, 36, -44, 1.10],
+  [8, -44, 1, 23, 47, -46, 1.15],
+  [8, -42, 11, 37, 58, -42, 1.17],
+  [8, -44, 24, 45, 66, -36, 1.20],
+  [8, -45, 36, 47, 70, -26, 1.20],
+  [8, -44, 50, 45, 72, -13, 1.22],
+  [8, -40, 65, 44, 84, -5, 1.21],
+  [9, -35, 80, 46, 96, 7, 1.13],
+];
+
+// Weichteile legen sich in der Hocke über die gefalteten Läufe.
+// Nur die Querschnitte der Haut und die Haarwurzeln werden mitgeführt.
+function sittingCoat(out, amount, nutScale, pelvis, heading) {
+  function contour(frame, depth, offset, width = 1) {
+    const start = frame * 16;
+    for (let j = 0; j < 3; j++) {
+      out[start + 12 + j] += out[start + 4 + j] * offset * amount;
+      out[start + 4 + j] *= 1 + (depth - 1) * amount;
+      out[start + 8 + j] *= 1 + (width - 1) * amount;
+    }
+  }
+  // Konturen im Beckenraum der Hocke. Zwei gegenüberliegende Punkte
+  // steuern jeden Querschnitt unabhängig an Rücken und Bauch.
+  for (const [i, [hi, lo, dx, dy, vx, vy, width]] of SEATED_BODY.entries()) {
+    const start = FRAME.spine(i) * 16;
+    const axisX = heading * (dx - vx) / (hi - lo);
+    const axisY = (dy - vy) / (hi - lo);
+    const originX = pelvis[0] + (heading * dx - axisX * hi) * 0.001;
+    const originY = pelvis[1] + (dy - axisY * hi) * 0.001;
+    out[start + 12] += (originX - out[start + 12]) * amount;
+    out[start + 13] += (originY - out[start + 13]) * amount;
+    out[start + 4] += (axisX - out[start + 4]) * amount;
+    out[start + 5] += (axisY - out[start + 5]) * amount;
+    out[start + 10] *= 1 + (width - 1) * amount;
+  }
+  contour(FRAME.neck, 1.2, -0.002);
+  for (const side of [0, 1]) {
+    contour(FRAME.hind(side, 0), 1.26, 0.001, 1.22);
+    contour(FRAME.hind(side, 1), 1.62, 0, 1.30);
+    contour(FRAME.hind(side, 2), 1.16, 0);
+    contour(FRAME.fore(side, 1), 1.40, 0);
+    contour(FRAME.fore(side, 2), 1.65, 0.001);
+    contour(FRAME.fore(side, 3), 1, 0, 0.86);
+    // Ein gemeinsamer Rahmen nähert die kürzere Projektion der
+    // eingerollten Finger an der kleiner werdenden Schale an.
+    const hand = FRAME.fore(side, 3) * 16;
+    for (let j = 0; j < 3; j++) out[hand + j] *= 1 - amount * (0.61 - 0.33 * nutScale);
+  }
+}
+
 /**
  * @param {object} pose        Pose aus der Simulation
  * @param {Array} tailFrames   Schwanzkette { position, tangent, normal }
@@ -50,7 +104,7 @@ export function writeSkeletonFrames(pose, tailFrames, nut, out) {
 
   // Ohren: aufgestellt, nur leicht nach hinten-außen geneigt (in Ruhe etwa 11° hinter der
   // Senkrechten auf der Kopfachse); ein Zucken legt sie kurz an.
-  const ear = HEAD_LANDMARK_M.earBase;
+  const ear = head.earBase ?? HEAD_LANDMARK_M.earBase;
   [
     [FRAME.earLeft, 1],
     [FRAME.earRight, -1],
@@ -59,7 +113,7 @@ export function writeSkeletonFrames(pose, tailFrames, nut, out) {
       head.origin,
       combine(head.forward, ear.forward, head.dorsal, ear.dorsal, head.lateral, ear.lateral * side),
     );
-    const back = 0.2 + 0.5 * head.earTwitch;
+    const back = 0.2 + 0.54 * (pose.sitting ?? 0) + 0.5 * head.earTwitch;
     const up = normalize(combine(head.dorsal, 1, head.forward, -back, head.lateral, 0.3 * side));
     writeBone(out, index, base, add(base, up), head.forward);
   });
@@ -97,6 +151,7 @@ export function writeSkeletonFrames(pose, tailFrames, nut, out) {
     writeBone(out, FRAME.fore(side, 3), limb.wrist, limb.fingerTip, limb.normal);
   }
 
+  if (pose.sitting) sittingCoat(out, pose.sitting, nut.scale ?? 1, pelvis.origin, pose.heading);
   tailFrames.forEach((node, i) => write(out, FRAME.tail(i), node.position, node.tangent, node.normal));
 
   const nutAxis = normalize(nut.axis);

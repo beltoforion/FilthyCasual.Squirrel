@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SquirrelSimulation } from '../src/simulation/squirrelSimulation.js';
+import { DESKTOP_GAIT, SquirrelSimulation } from '../src/simulation/squirrelSimulation.js';
 import { JOINT_LIMITS_RAD } from '../src/simulation/skeleton/skeletonDefinition.js';
 import { DESKTOP, buildDesktopLayout, deskFromPixels } from '../src/world/desktopTerrain.js';
 import { Terrain } from '../src/world/terrain.js';
@@ -29,7 +29,7 @@ function run(simulation, seconds, inspect = () => {}) {
   }
 }
 
-const onDesk = (windows) => new SquirrelSimulation(new Terrain(buildDesktopLayout(desk(windows))));
+const onDesk = (windows) => new SquirrelSimulation(new Terrain(buildDesktopLayout(desk(windows))), DESKTOP_GAIT);
 
 test('Fenster werden zu Bahnen: Oberkante begehbar, Seitenkanten kletterbar', () => {
   const layout = buildDesktopLayout(desk([A]));
@@ -64,7 +64,7 @@ test('Eine Seitenkante zählt auch ohne begehbare Oberkante, und das Tier lässt
   assert.deepEqual(layout.tracks.map((t) => t.id), ['ground', 'win:T:L0', 'win:T:R0']);
   assert.ok(layout.jumpLinks.some((link) => link.from === 'win:T:L0' && link.to === 'ground' && link.drop));
 
-  const simulation = new SquirrelSimulation(new Terrain(layout));
+  const simulation = new SquirrelSimulation(new Terrain(layout), DESKTOP_GAIT);
   simulation.setPointer([1.0, 1.3]);
   run(simulation, 7);
   assert.equal(simulation.locomotion.trackId, 'win:T:L0');

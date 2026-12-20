@@ -16,9 +16,11 @@ import { PathLocomotion } from './locomotion/pathLocomotion.js';
 import { TurnManeuver, turnAllowed } from './locomotion/turnManeuver.js';
 import { EatManeuver } from './nut/eatManeuver.js';
 import { NUT_PICKUP, Nut, NutPickup } from './nut/nutInteraction.js';
+import { DESKTOP_HEAD_M, DESKTOP_LENGTH_M } from './skeleton/skeletonDefinition.js';
 import { buildPose } from './skeleton/poseBuilder.js';
 import { TailPhysics } from './tail/tailPhysics.js';
-import { TAIL_POSTURES, tailJointTargets } from './tail/tailPostures.js';
+import { TailBalance } from './tail/tailBalance.js';
+import { TAIL_POSTURES, TailFlick, tailJointTargets } from './tail/tailPostures.js';
 
 /** Einstellgrößen der Bewegungssteuerung. */
 export const MOTION = Object.freeze({
@@ -51,13 +53,42 @@ export const MOTION = Object.freeze({
 
 const STOP = Object.freeze({ speed: 0, accel: 10, decel: MOTION.brakingHard });
 
+// Bodenlauf bei Sciurus vulgaris (Schmidt 2011). Die Differenz der Stützanteile
+// ist eine Modellannahme. Die ursprüngliche Web-Studie behält ihre Referenzwerte.
+export const DESKTOP_GAIT = Object.freeze({
+  groundBound: true,
+  landmarks: DESKTOP_HEAD_M,
+  lengths: DESKTOP_LENGTH_M,
+  runLimit: 1.8,
+  tailLength: DESKTOP_LENGTH_M.tail,
+  tailFlicks: true,
+  activeBalance: true,
+  foreDutyOffset: 0.015,
+  retraction: { fore: 0.017, hind: 0.019 },
+  hindSwingBack: 0.019,
+  foreBrakingReach: 0.036,
+  hipRaise: 0.007,
+});
+
+export const SECOND_DESKTOP_GAIT = Object.freeze({
+  ...DESKTOP_GAIT,
+  runLimit: 1.68,
+  individual: 1,
+});
+
 export class SquirrelSimulation {
-  constructor(terrain = new Terrain()) {
+  constructor(terrain = new Terrain(), gait = {}) {
+    this.landmarks = gait.landmarks;
+    this.lengths = gait.lengths;
+    this.individual = gait.individual ?? 0;
+    this.tailFlicks = gait.tailFlicks;
+    this.activeBalance = gait.activeBalance;
+    this.runLimit = gait.runLimit ?? SPEED_LIMIT.sprint;
     this.terrain = terrain;
     this.feet = createFeet();
-    this.locomotion = new PathLocomotion(terrain, this.feet);
+    this.locomotion = new PathLocomotion(terrain, this.feet, gait);
     this.head = new HeadControl();
-    this.tail = new TailPhysics(terrain.obstaclesFor(terrain.start.trackId));
+    this.tail = new TailPhysics(terrain.obstaclesFor(terrain.start.trackId), gait.tailLength);
     this.nut = new Nut();
     this.reset();
   }
@@ -85,6 +116,8 @@ export class SquirrelSimulation {
     this.turnSpot = null;
     /** 0…1: Schwanz steht nach einem abrupten Halt aufgerichtet ("Sichern"). */
     this.alert = 0;
+    this.flick = this.tailFlicks ? new TailFlick(this.individual) : null;
+    this.balance = this.activeBalance ? new TailBalance() : null;
     this.locomotion.placeAt(trackId, sHind, heading);
     this.body = this.locomotion.body;
     this.head.reset(heading);
@@ -264,6 +297,7 @@ export class SquirrelSimulation {
     if (shift > MOTION.carrierJump) {
       // Der Träger ist gesprungen (Fenster maximiert oder eingerastet): Schwanz neu legen.
       this.#assemblePose(0);
+      if (this.balance) this.balance = new TailBalance();
       this.tail.reset(this.pose.tailBase, this.#tailTargets());
     }
   }
@@ -444,7 +478,7 @@ export class SquirrelSimulation {
     const surface = locomotion.surface;
     const trunk = Math.max(surface.trunkHind, surface.trunkFront);
     const climbLimit = mix(SPEED_LIMIT.climbDown, SPEED_LIMIT.climbUp, smoothstep(-0.3, 0.3, surface.upness));
-    let limit = mix(this.calm ? SPEED_LIMIT.calmWalk : SPEED_LIMIT.sprint, climbLimit, trunk);
+    let limit = mix(this.calm ? SPEED_LIMIT.calmWalk : this.runLimit, climbLimit, trunk);
     const accel = mix(this.calm ? MOTION.accelerationCalm : MOTION.accelerationRun, MOTION.accelerationClimb, trunk);
 
     // Vor und in Kanten langsam, damit die Pfoten ihre Griffe finden.
@@ -523,7 +557,7 @@ export class SquirrelSimulation {
         thoraxAngle: this.pose.thoraxAngle,
         surface,
         speed: jumping ? 1.5 : locomotion.speed,
-        time: this.time,
+        time: this.time + this.individual * 3.73,
         headPosition: this.pose.head.origin,
         gazePoint: this.gaze ?? this.pointer,
         carrying: this.nut.held,
@@ -534,6 +568,9 @@ export class SquirrelSimulation {
       });
     }
     this.pose = buildPose({
+      landmarks: this.landmarks,
+      lengths: this.lengths,
+      grasp: eating ? (head) => eating.grasp(head) : undefined,
       body,
       feet: this.feet,
       head: {
@@ -573,7 +610,7 @@ export class SquirrelSimulation {
     weights.climbUp = trunk * up;
     weights.climbDown = trunk * (1 - up);
     if (maneuver?.kind === 'eat') {
-      // Im Sitzen steht der Schwanz hinter dem Rücken auf.
+      // Beim Nagen läuft die Schwanzspitze nach hinten aus.
       for (const name of TAIL_POSTURES) weights[name] *= 1 - maneuver.amount;
       weights.sit = maneuver.amount;
     }
@@ -598,24 +635,31 @@ export class SquirrelSimulation {
       runAmount: this.maneuver?.kind === 'jump' ? 0 : run,
       pump: this.maneuver?.tailPump ?? 0,
       idleAmount: 1 - smoothstep(0.04, 0.3, speed),
-      time: this.time,
+      flick: this.flick,
+      balance: this.balance,
+      time: this.time + this.individual * 1.79,
     });
   }
 
   #updateTail(dt) {
+    this.flick?.step(dt, !this.maneuver && this.canSit);
+    this.balance?.update(dt, this);
     // Starkes Bremsen versetzt das Tier in Alarmbereitschaft; sie klingt im Stand langsam ab.
     const locomotion = this.locomotion;
     if (locomotion.acceleration < -6 && Math.abs(locomotion.speed) > 0.3) this.alert = 1;
     else if (Math.abs(locomotion.speed) < 0.05) this.alert *= 1 - approach(0.45, dt);
     const wanted = this.#tailWeights();
-    const rate = approach(9, dt);
+    const rate = approach(this.balance && (this.maneuver?.kind === 'jump' || locomotion.acceleration > 2) ? 16 : 9, dt);
     for (const name of TAIL_POSTURES) {
       this.tailWeights[name] = mix(this.tailWeights[name], wanted[name], rate);
     }
     // Im Flug berührt der Schwanz nur, was überall im Gelände steht; sonst seinen Träger.
     const airborne = this.maneuver?.kind === 'jump' && this.maneuver.airborne;
     this.tail.obstacles = this.terrain.obstaclesFor(airborne ? null : locomotion.trackId);
-    this.tail.step(dt, this.pose.tailBase, this.#tailTargets());
+    // Hinter der Hüfte schräg vom Ast wegführen. Die Auslenkung
+    // wechselt zusammen mit dem lokalen Seitenvektor die Richtung.
+    const sweep = (this.balance?.side ?? 0) - 58 * this.body.heading * this.tailWeights.sit;
+    this.tail.step(dt, this.pose.tailBase, this.#tailTargets(), sweep);
   }
 
   // -------------------------------------------------------------------------------

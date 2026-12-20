@@ -1,18 +1,17 @@
 // Fressen: Das Tier setzt sich auf die Hinterläufe, hält die Nuss mit beiden Vorderpfoten
 // vor dem Maul und benagt sie.
 //
-// Beobachtung am fressenden Eichhörnchen: Es sitzt auf den ganzen Sohlen der Hinterfüße,
-// das Becken ist untergeschoben und die Lende stark gerundet; der Brustkorb steht steil,
-// der Kopf ist leicht gesenkt. Die Vorderpfoten halten die Nuss dicht am Maul und drehen
-// sie, während die Schneidezähne in schnellen Folgen von etwa sechs Bissen je Sekunde
-// nagen. Dazwischen hält das Tier kurz inne. Der Schwanz steht S-förmig hinter dem Rücken.
+// Seitenansicht eines auf einem Ast fressenden Sciurus vulgaris. Die Fersen
+// liegen flach auf, die Beugung liegt vor allem in der Lende. Der Brustkorb
+// liegt annähernd waagerecht. Die Schnauze senkt sich zu den Pfoten.
+// Zeitverlauf, Bissfrequenz und Winkel sind Animationsannahmen.
 //
 // Der Rumpf wird wie beim Sprung über Mittelpunkt, Neigung und Biegung geführt und
 // zwischen Standhaltung und Sitzhaltung überblendet. Die Hinterpfoten setzen nacheinander
 // unter den Körper um; die Vorderpfoten werden frei geführt.
 
 import { TAU, clamp, mix, rad, smootherstep, smoothstep } from '../../core/math.js';
-import { add, combine, normalize, sub } from '../../core/vec3.js';
+import { add, addScaled, combine, lerp, mixDirection, normalize, sub } from '../../core/vec3.js';
 import { spineChordLength } from '../skeleton/spineSolver.js';
 import { HEAD_CONTROL } from '../head/headControl.js';
 
@@ -23,17 +22,17 @@ export const EATING = Object.freeze({
   /** So lange nagt das Tier an einer Haselnuss. */
   duration: 9,
   /** Sitzhaltung: Höhe des Beckenknotens über der Fläche und sein Versatz nach hinten. */
-  pelvisHeight: 0.046,
-  pelvisBack: 0.02,
+  pelvisHeight: 0.061,
+  pelvisBack: 0.035,
   /** Neigung der Linie Becken–Brustkorb gegen die Fläche und Rundung des Rückens. */
-  trunkAngle: rad(60),
-  bend: rad(80),
-  /** Hinterpfoten: Lage vor dem Beckenknoten, halbe Spurbreite, Dauer des Umsetzens. */
-  hindFootAhead: 0.042,
-  hindHalfTrack: 0.031,
+  trunkAngle: rad(23),
+  bend: rad(101),
+  /** Hinterpfoten relativ zur ursprünglichen Standposition, halbe Spurbreite, Schrittdauer. */
+  hindFootAhead: 0.022,
+  hindHalfTrack: 0.026,
   hindStepDuration: 0.1,
   /** Kopfneigung gegen die Waagrechte im Sitzen (negativ = Nase gesenkt). */
-  headPitch: rad(-22),
+  headPitch: rad(-44),
   /** Nagen: Bisse je Sekunde, Hub des Kiefers, Nicken des Kopfs. */
   nibbleRate: 6.5,
   nibbleGape: rad(8),
@@ -41,8 +40,6 @@ export const EATING = Object.freeze({
   /** Auf so viele Sekunden Nagen folgt eine Pause dieser Länge. */
   burstDuration: 1.5,
   pauseDuration: 0.55,
-  /** Handgelenk relativ zur Nussmitte im Kopfsystem: vorwärts, zum Scheitel, seitlich. */
-  wristOffset: Object.freeze([-0.014, -0.019, 0.0075]),
   /** Dauer, in der die Vorderpfoten vom Boden zur Nuss greifen. */
   graspDuration: 0.26,
   /** Größe der Nuss am Ende, bevor der Rest verschwindet. */
@@ -81,10 +78,11 @@ export class EatManeuver {
   /** Rumpfhaltung aus Mittelpunkt, Neigung und Biegung. */
   #pose(centre, pitch, bend) {
     const h = this.locomotion.heading;
-    const half = spineChordLength(bend) / 2;
+    const half = spineChordLength(bend, this.amount) / 2;
     const axis = [h * Math.cos(pitch), Math.sin(pitch)];
     return {
       heading: h,
+      sitting: this.amount,
       anchorHind: [centre[0] - axis[0] * half, centre[1] - axis[1] * half],
       anchorFront: [centre[0] + axis[0] * half, centre[1] + axis[1] * half],
       bend,
@@ -129,8 +127,9 @@ export class EatManeuver {
       if (u >= 1) this.finished = true;
     }
     const bite = Math.sin(TAU * E.nibbleRate * t);
+    const gape = HEAD_CONTROL.jawHoldingNut - E.nibbleGape * this.chewing * (0.5 + 0.5 * bite);
     this.jawCommand = nut.held
-      ? HEAD_CONTROL.jawHoldingNut - E.nibbleGape * this.chewing * (0.5 + 0.5 * bite)
+      ? mix(HEAD_CONTROL.jawClosed, gape, nut.scale)
       : HEAD_CONTROL.jawClosed;
     this.headPitch = E.headPitch + E.nodAmplitude * this.chewing * Math.sin(TAU * E.nibbleRate * 0.5 * t);
 
@@ -148,7 +147,7 @@ export class EatManeuver {
     );
     const ground = locomotion.track.surfaceAt(locomotion.sHind).point;
     const sitHind = [ground[0] - h * E.pelvisBack, ground[1] + E.pelvisHeight];
-    const half = spineChordLength(E.bend) / 2;
+    const half = spineChordLength(E.bend, 1) / 2;
     const sitCentre = [sitHind[0] + h * Math.cos(E.trunkAngle) * half, sitHind[1] + Math.sin(E.trunkAngle) * half];
     const a = this.amount;
     this.body = this.#pose(
@@ -158,9 +157,6 @@ export class EatManeuver {
     );
 
     // --- Pfoten ----------------------------------------------------------------------
-    const head = simulation.pose.head;
-    const lateral = head.lateral;
-    const nutCentre = nut.held ? nut.position : add(head.incisors, combine(head.forward, 0.0055, head.dorsal, -0.002));
     const pelvisPoint = [this.body.anchorHind[0], this.body.anchorHind[1], 0];
     const thoraxPoint = [this.body.anchorFront[0], this.body.anchorFront[1], 0];
     const sitting = this.phase !== 'rise';
@@ -191,27 +187,37 @@ export class EatManeuver {
         info.stage = 'return';
         foot.beginSwing(terrain, locomotion.neutralContact(foot), E.riseDuration * 0.85, 0.01, [0, 0, 0], thoraxPoint);
       }
-      if (info.stage === 'grasp') {
-        const [forward, up, side] = E.wristOffset;
-        const wrist = add(nutCentre, combine(head.forward, forward, head.dorsal, up, lateral, foot.side * side));
-        const u = smootherstep((t - info.since) / E.graspDuration);
-        // Der Weg führt in einem Bogen vor der Brust nach oben, nicht durch den Körper.
-        const lift = Math.sin(Math.PI * u) * 0.012;
-        const position = [
-          mix(info.from[0], wrist[0], u) + h * lift,
-          mix(info.from[1], wrist[1], u),
-          mix(info.from[2], wrist[2], u),
-        ];
-        // Die Handfläche zeigt zur Nuss.
-        const palmAway = normalize(sub(position, nutCentre), head.dorsal);
-        foot.setAir(position, palmAway, head.forward);
-      }
       foot.advance(terrain, dt, thoraxPoint);
     }
     // Beim Aufstehen übernimmt der Lauf die frei geführten Vorderpfoten wieder.
     if (this.finished) {
       locomotion.solveBody();
       this.body = locomotion.body;
+    }
+  }
+
+  // Erst nach der Kopfbewegung lösen, damit beide Pfoten auch beim Nicken
+  // die aktuelle Nuss und nicht die Position des vorigen Zeitschritts greifen.
+  grasp(head) {
+    const { nut, feet } = this.simulation;
+    if (!nut.held) return;
+    const centre = nut.gripCentre(head);
+    const h = this.locomotion.heading;
+    for (const foot of feet) {
+      const info = this.footState.get(foot);
+      if (info.stage !== 'grasp') continue;
+      const u = smootherstep((this.time - info.since) / EATING.graspDuration);
+      const side = foot.side;
+      // Ballen unter der Schale, Finger seitlich daran vorbei. Bei der
+      // kleiner werdenden Nuss rücken die Pfoten nach innen.
+      const offset = [-h * (0.012 + 0.003 * nut.scale), 0.002, 0];
+      const wrist = addScaled(add(centre, offset), head.lateral, side * (0.005 + 0.008 * nut.scale));
+      const position = lerp(info.from, wrist, u);
+      position[0] += h * Math.sin(Math.PI * u) * 0.012;
+      const normal = mixDirection([0, 1, 0], combine(head.lateral, side, [0, 1, 0], -0.32), u);
+      const tip = add(centre, combine(head.lateral, side * 0.007 * nut.scale, [h, -0.78, 0], 0.007 * nut.scale));
+      const direction = mixDirection([h, 0, 0], normalize(sub(tip, wrist)), u);
+      foot.setAir(position, normal, direction);
     }
   }
 }

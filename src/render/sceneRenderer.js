@@ -7,6 +7,7 @@ import { addScaled } from '../core/vec3.js';
 import { HAZELNUT } from '../world/testRoom.js';
 import { createContext } from './gl.js';
 import { RoomRenderer, createLight } from './roomRenderer.js';
+import { ContactShadows } from './squirrel/contactShadows.js';
 import { SquirrelRenderer } from './squirrel/squirrelRenderer.js';
 
 /**
@@ -44,6 +45,7 @@ export class SceneRenderer {
     this.transparent = transparent;
     const gl = (this.gl = createContext(canvas, { transparent }));
     this.room = transparent ? null : new RoomRenderer(gl, assets);
+    this.shadows = transparent ? new ContactShadows(gl) : null;
     this.light = this.room ? this.room.light : createLight(assets.palette);
     this.squirrel = new SquirrelRenderer(gl, assets);
     this.ghost = 0;
@@ -75,6 +77,7 @@ export class SceneRenderer {
     else gl.clearColor(0.72, 0.72, 0.71, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this.room?.render(this.camera, shadowSpheres(state.pose, state.tailFrames, state.nut));
+    this.shadows?.render(this.camera, state.pose.limbs, state.pose.sitting);
     // Sanft zwischen Fell- und Skelettansicht wechseln.
     const target = showSkeleton ? 1 : 0;
     this.ghost += (target - this.ghost) * Math.min(1, 0.2);

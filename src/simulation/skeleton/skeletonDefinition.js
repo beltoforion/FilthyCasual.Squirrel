@@ -1,6 +1,6 @@
 // Maße und Gelenkgrenzen des Skeletts von Sciurus vulgaris.
 //
-// Grundlage: Kopf-Rumpf-Länge ≈ 0,22 m, Schwanzwirbelsäule ≈ 0,175 m, Hinterfuß ≈ 0,060 m
+// Web-Studie: Kopf-Rumpf-Länge ≈ 0,22 m, Schwanzwirbelsäule ≈ 0,175 m, Hinterfuß ≈ 0,060 m
 // (Čanády et al., Mediane adulter Tiere). Langknochen und Wirbelsäulenabschnitte sind aus
 // den Messreihen von Thorington (1972) für Sciurus carolinensis mit dem Faktor 0,85 auf
 // die kleinere Art übertragen; Wirbelformel 7 C / 12 T / 7 L / 3 S. Schulterblatt-, Becken-
@@ -27,6 +27,26 @@ export const SEGMENT_LENGTH_M = Object.freeze({
   metatarsus: 0.033,
   toes: 0.026,
   tail: 0.175,
+});
+
+// Vázquez Molinero, FU Berlin, IP-FUB 28 (Sciurus vulgaris), Kap. VII.
+// Alle Gliedmaßen auf die vorhandene Länge der Brust- und Lendenwirbelsäule
+// normieren. Die Desktop-Schwanzkette behält ihre individuelle Länge.
+const specimen = mm => mm * SEGMENT_LENGTH_M.spine / (57.3 + 59.0);
+export const DESKTOP_LENGTH_M = Object.freeze({
+  ...SEGMENT_LENGTH_M,
+  neck: specimen(21.8),
+  sacrum: specimen(19.5),
+  scapula: specimen(26.3),
+  humerus: specimen(39.9),
+  forearm: specimen(38.0),
+  palm: specimen(3.7 + 8.6),
+  fingers: specimen(9.4 + 8.4 + 6.5),
+  femur: specimen(52.7),
+  tibia: specimen(60.6),
+  metatarsus: specimen(16.3 + 23.4),
+  toes: specimen(10.8 + 9.0 + 7.9),
+  tail: 0.19,
 });
 
 /**
@@ -57,6 +77,17 @@ export const HEAD_LANDMARK_M = Object.freeze({
   eye: Object.freeze({ forward: 0.027, dorsal: 0.0046, lateral: 0.0123 }),
   /** Ohrwurzel: seitlich am Hinterkopf, unterhalb der Scheitellinie. */
   earBase: Object.freeze({ forward: 0.0055, dorsal: 0.0125, lateral: 0.0125 }),
+});
+
+// Lokale Passung des Desktop-Modells an BOUM-2022.2.12 (MorphoMuseuM
+// M3#1937). Gelenkachse zwischen den Kondylen. Nasenspiegel, Augen und
+// Ohransatz sind am lebenden Tier geschätzte Weichteilmarken.
+export const DESKTOP_HEAD_M = Object.freeze({
+  ...HEAD_LANDMARK_M,
+  noseTip: Object.freeze({ forward: 0.0555, dorsal: -0.0065 }),
+  jawHinge: Object.freeze({ forward: 0.0145, dorsal: 0.0004 }),
+  eye: Object.freeze({ forward: 0.0295, dorsal: 0.0042, lateral: 0.015 }),
+  earBase: Object.freeze({ forward: 0.011, dorsal: 0.0105, lateral: 0.0125 }),
 });
 
 /** Größte Entfernung des Hinterhaupts vom Halsansatz bei gestrecktem Hals [m]. */

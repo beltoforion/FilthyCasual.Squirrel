@@ -121,7 +121,8 @@ export class Foot {
   }
 
   /** Von außen geführte Pfote (Flugphase). */
-  setAir(position, normal, toeDirection) {
+  setAir(position, normal, toeDirection, landingTarget = null) {
+    this.landingTarget = landingTarget;
     this.mode = 'air';
     this.swing = null;
     this.position = position;
@@ -159,6 +160,12 @@ export class Foot {
       position = add(girdle, lerp(swing.fromRelative, toRelative, travel));
     } else {
       position = lerp(swing.from, swing.target.position, travel);
+    }
+    // Über einer ebenen Fläche ist die Flugbahn der Pfote unabhängig vom
+    // Einfedern des Schulter- oder Beckengürtels.
+    if (swing.fromNormal[1] === 1 && swing.target.normal[1] === 1 &&
+        Math.abs(swing.from[1] - swing.target.position[1]) < 1e-6) {
+      position[1] = swing.target.position[1];
     }
     position = add(position, addScaled(scale(swing.via, arc), normal, swing.lift * arc));
     // Dreht sich die Zehenrichtung um (Umgreifen beim Wenden), führt der Weg über die Normale.
